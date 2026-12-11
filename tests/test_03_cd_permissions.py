@@ -7,7 +7,7 @@ import stat
 import tempfile
 import unittest
 
-from task3_reference import open_shell
+from test_03_cd import open_shell
 
 
 class PermissionTests(unittest.TestCase):

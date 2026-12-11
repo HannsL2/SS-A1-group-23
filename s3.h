@@ -27,8 +27,6 @@ enum ArgIndex
 {
     ARG_PROGNAME,
     ARG_1,
-    ARG_2,
-    ARG_3,
 };
 
 typedef struct {

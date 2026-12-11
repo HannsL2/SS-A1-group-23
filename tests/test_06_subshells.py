@@ -1,4 +1,4 @@
-"""Black-box subshell checks: python3 tests/task6_subshells.py ./s3.
+"""Black-box subshell checks: python3 tests/test_06_subshells.py ./s3.
 
 Uses the earlier suite's PTY reader and bounded process-group cleanup. The two
 lecturer examples use a writable temporary log directory instead of /var/log.
@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from task4_pipes import Suite as PipelineSuite, check, cleanup, equal
+from test_04_pipes import Suite as PipelineSuite, check, cleanup, equal
 
 
 LOG = (b"zulu\necho\nalpha\ndelta\nbravo\nalpha\nkilo\nindia\ngolf\n"

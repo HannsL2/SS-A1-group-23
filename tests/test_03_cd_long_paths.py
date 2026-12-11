@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from task3_reference import open_shell
+from test_03_cd import open_shell
 
 
 @contextmanager

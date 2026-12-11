@@ -5,8 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from task4_pipes import check, equal
-from task6_subshells import Suite
+from test_04_pipes import check, equal
+from test_06_subshells import Suite
 
 COMMAND = (r"(cd work; (sort < input > sorted; printf '<%s>\n' tag*.log | sort >> sorted); "
            r"cat sorted); /bin/pwd")

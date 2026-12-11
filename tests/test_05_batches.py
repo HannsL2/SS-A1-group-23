@@ -1,4 +1,4 @@
-"""Black-box batches: python3 tests/task5_batches.py ./s3.
+"""Black-box batches: python3 tests/test_05_batches.py ./s3.
 
 Reuses Task 4's terminal/process-group harness. Requires native tac (or gtac,
 exposed through an announced test-only alias) for the exact lecturer example.
@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from task4_pipes import Suite as PipelineSuite, check, cleanup, equal
+from test_04_pipes import Suite as PipelineSuite, check, cleanup, equal
 
 
 WORDS = b"zebra\nApple\napple\nBURN\nburn\n02\n2\n"

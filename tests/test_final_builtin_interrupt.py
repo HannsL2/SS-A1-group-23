@@ -7,7 +7,7 @@ import select
 import tempfile
 import termios
 
-from test_job_control_pty import Session
+from test_08_job_control_terminal import Session
 
 
 def assert_shell_owns_terminal(t):

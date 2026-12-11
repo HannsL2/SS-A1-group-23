@@ -6,7 +6,7 @@ import select
 import tempfile
 import time
 
-from test_job_control_pty import Session, listing, members, process_state
+from test_08_job_control_terminal import Session, listing, members, process_state
 
 
 def partial_stop(t, stopped_first):

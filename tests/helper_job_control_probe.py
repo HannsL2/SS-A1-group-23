@@ -1,4 +1,4 @@
-"""Small observable pipeline stages for test_job_control_pty.py. Run via the fixture Python."""
+"""Small observable pipeline stages for test_08_job_control_terminal.py. Run via the fixture Python."""
 import os
 from pathlib import Path
 import signal

@@ -1,4 +1,4 @@
-"""Black-box Task 4 checks. Run: python3 tests/task4_pipes.py ./s3.
+"""Black-box Task 4 checks. Run: python3 tests/test_04_pipes.py ./s3.
 
 Uses the sibling Task 3 Terminal reader. All subprocesses run in isolated process
 groups; timeout/final cleanup kills the entire group, including pipeline children.
@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import termios
 
-from task3_reference import Terminal
+from test_03_cd import Terminal
 
 
 PHRASES = b"burn quietly\nstill water\nbright embers burn\nclouds drift\nburn bright\n"

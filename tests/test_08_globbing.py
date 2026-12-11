@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
-from task4_pipes import check, equal
-from task6_subshells import Suite
+from test_04_pipes import check, equal
+from test_06_subshells import Suite
 
 
 MIXED = r"""printf '<%s>\n' 'raw*'?.txt "*.txt" none-?.zzz"""

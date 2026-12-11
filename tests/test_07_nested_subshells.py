@@ -1,4 +1,4 @@
-"""Black-box nested subshell checks. Run: python3 tests/task7_nested.py ./s3."""
+"""Black-box nested subshell checks. Run: python3 tests/test_07_nested_subshells.py ./s3."""
 
 import argparse
 import os
@@ -6,8 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from task4_pipes import check, equal
-from task6_subshells import Suite as SubshellSuite
+from test_04_pipes import check, equal
+from test_06_subshells import Suite as SubshellSuite
 
 
 class Suite(SubshellSuite):

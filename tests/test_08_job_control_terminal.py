@@ -1,4 +1,4 @@
-"""Real controlling-terminal checks. Run: python3 tests/test_job_control_pty.py ./s3."""
+"""Real controlling-terminal checks. Run: python3 tests/test_08_job_control_terminal.py ./s3."""
 import argparse
 from contextlib import contextmanager
 import ctypes
@@ -16,7 +16,7 @@ import tempfile
 import termios
 import time
 
-from job_control_edges import launch_background, run_edges
+from helper_job_control_edges import launch_background, run_edges
 
 
 def process_state(pid):
@@ -77,7 +77,7 @@ class Session:
         self.groups = set()
         self.returncode = None
         (cwd / "py").symlink_to(sys.executable)
-        (cwd / "probe.py").symlink_to(Path(__file__).resolve().with_name("job_control_probe.py"))
+        (cwd / "probe.py").symlink_to(Path(__file__).resolve().with_name("helper_job_control_probe.py"))
         self.pid, self.master = pty.fork()
         if self.pid == 0:
             try:

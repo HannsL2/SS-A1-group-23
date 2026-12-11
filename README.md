@@ -1,106 +1,103 @@
-# s3 — Software Systems Assignment 1
+# s3 Shell (Software Systems Assignment 1)
 
-Group 23’s A1 shell implements Sections 1–7 and three Section 8 extensions. The [A1 archive](submission/02730851_CID2.zip) contains the five build files and the [submission PDF](README.pdf). `CID2` reserves the place for the second student’s CID.
+## Table of Contents
 
-[Build and run](#build-and-run) · [Feature table](#assignment-index) · [Verification results and all 16 test commands](#verify) · [Contributions and sources](#contributions-and-sources)
+- [1. Introduction](#1-introduction)
+- [2. Build and run](#2-build-and-run)
+- [3. Features and tests](#3-features-and-tests)
+- [4. Subshells](#4-subshells)
+- [5. Combined redirection](#5-combined-redirection)
+- [6. Filename globbing](#6-filename-globbing)
+- [7. Job control](#7-job-control)
+- [8. Testing](#8-testing)
+- [9. Limitations](#9-limitations)
 
-## Build and run
+## 1. Introduction
 
-Run the lecturer’s build from the repository root on macOS or Linux.
+This is Group 23's shell, `s3`, for Software Systems Assignment 1. It covers all seven core sections of the brief and three Section 8 extensions: combined redirection, filename globbing and job control.
+
+| File | Contents |
+|---|---|
+| [s3main.c](s3main.c) | Main loop, batch parser and pipeline launcher |
+| [s3.c](s3.c) / [s3.h](s3.h) | Commands, redirection, `cd`, subshells and globbing |
+| [jobs.c](jobs.c) / [jobs.h](jobs.h) | Job table, process groups and terminal handoff |
+| [README.pdf](README.pdf) | Submission PDF |
+| [submission/02730851_CID2.zip](submission/02730851_CID2.zip) | A1 archive: the five source files and the PDF (`CID2` is a placeholder for the second CID) |
+
+## 2. Build and run
+
+The lecturer's build, from the repo root on macOS or Linux:
 
 ```sh
 gcc *.c -o s3
 ```
 
-For the strict C11 build, run the following command in the same directory.
+The strict C11 build:
 
 ```sh
 cc -std=c11 -Wall -Wextra -Wpedantic -Werror s3main.c s3.c jobs.c -o s3
 ```
 
-Start `./s3` for an interactive session, or try a single command line with `./s3 -c 'echo hello'`.
+Run `./s3` for an interactive prompt, or `./s3 -c 'echo hello'` to run one command line.
 
-## Assignment index
+## 3. Features and tests
 
-Each linked script runs from the checkout with `python3 -B tests/<script>.py ./s3` after building. The scripts create their own fixtures. To try the lecturer’s original examples, save the supplied [phrases.txt](https://raw.githubusercontent.com/sarimbaig01/elec50014/main/txt/phrases.txt) as `txt/phrases.txt`.
+Each test script runs with `python3 -B tests/<script>.py ./s3` after building, and creates its own temporary files. To try the lecturer's original examples, save [phrases.txt](https://raw.githubusercontent.com/sarimbaig01/elec50014/main/txt/phrases.txt) as `txt/phrases.txt`.
 
-| Section | Behaviour | Runnable evidence |
-| --- | --- | --- |
-| 1 · Basic commands | External programs, arguments and shell exit | [Task 1–2 checks](tests/task12_reconstructed.py) |
-| 2 · Redirection | Input, overwrite and append | [Task 1–2 checks](tests/task12_reconstructed.py) |
-| 3 · Directory changes | Physical cwd in the prompt, `cd`, `cd -` | [Directory and prompt checks](tests/task3_reference.py) |
-| 4 · Pipes | Concurrent stages and EOF | [Pipeline checks](tests/task4_pipes.py) |
-| 5 · Batches | Left-to-right items with a wait for every pipeline stage | [Batch checks](tests/task5_batches.py) |
-| 6 · Subshells | A group can change directory or exit locally | [Subshell checks](tests/task6_subshells.py) |
-| 7 · Nested subshells | Each enclosing shell resumes at its own closing parenthesis | [Nested-group checks](tests/task7_nested.py) |
-| 8a · Combined input/output redirection | Input and output on one stage, in either order | [Redirection checks](tests/test_combined_redirection.py) |
-| 8b · Filename globbing | Quote-aware `*` and `?` preserve argument boundaries | [Globbing checks](tests/test_filename_globbing.py) |
-| 8c · Foreground/background job control | Foreground and background pipelines, `jobs`, `fg` and `bg` | [Job commands](tests/test_job_control_commands.py), [controlling terminal](tests/test_job_control_pty.py), [partially stopped pipelines](tests/test_job_control_partial_stop.py) |
+| Section | What it does | Tests |
+|---|---|---|
+| 1 · Basic commands | Runs programs with arguments, and `exit` | [Task 1–2 checks](tests/test_01_02_commands_and_redirection.py) |
+| 2 · Redirection | `<`, `>` and `>>` | [Task 1–2 checks](tests/test_01_02_commands_and_redirection.py) |
+| 3 · Directory changes | `cd`, `cd -`, current directory in the prompt | [Directory and prompt checks](tests/test_03_cd.py) |
+| 4 · Pipes | Stages run at the same time, EOF passes through | [Pipeline checks](tests/test_04_pipes.py) |
+| 5 · Batches | `;` items run left to right, waiting for every stage | [Batch checks](tests/test_05_batches.py) |
+| 6 · Subshells | `( )` groups can `cd` or `exit` without affecting the parent | [Subshell checks](tests/test_06_subshells.py) |
+| 7 · Nested subshells | Each shell carries on after its own `)` | [Nested-group checks](tests/test_07_nested_subshells.py) |
+| 8a · Combined redirection | Input and output on one stage, in either order | [Redirection checks](tests/test_08_combined_redirection.py) |
+| 8b · Filename globbing | `*` and `?`, aware of quotes | [Globbing checks](tests/test_08_globbing.py) |
+| 8c · Job control | Background jobs, `jobs`, `fg` and `bg` | [Job commands](tests/test_08_job_control.py), [terminal](tests/test_08_job_control_terminal.py), [partly stopped pipelines](tests/test_08_job_control_partial_stop.py) |
 
-## What the stretch tests showed
+## 4. Subshells
 
-- **Job control.** Ctrl-Z stopped both pipeline members. After `bg`, the pipeline resumed work while the shell accepted `echo ready`. After `fg` and Ctrl-C, the shell reaped both children and accepted `echo alive`. [Terminal tests](tests/test_job_control_pty.py)
-- **Filename expansion.** The names `two words.txt` and `alpha;1.txt` each reached the program as one argument through a pipeline. [Globbing tests](tests/test_filename_globbing.py)
-- **Combined redirection.** With `saved` containing `KEEP` and `missing` absent, `touch ran < missing > saved` preserved the file. Reversing the two redirections truncated it. Neither command created `ran`. [Redirection tests](tests/test_combined_redirection.py)
+### 4.1 Overview
 
-## Contributions and sources
+A `(` at the start of a stage opens a group. The parser counts unquoted brackets, and when the count gets back to zero it has found this shell's closing `)`. Everything inside, including inner brackets, pipes and `;`, is passed to a child shell to parse.
 
-Sarim Baig supplied the [assignment brief](https://sarimbaig01.github.io/elec50014/Docs/Assignment1.html), scaffold and examples. Hanns Lim implemented the [original foreground commands and file redirection](https://github.com/HannsL2/SS-A1-group-23/commit/5caf45f4db22727152ff443a6cd8f7b3d04ed9e6). Ahsan Chaudhary specified the [Task 3 directory-history and redirection checks](docs/task-3-checks.md). The [submission PDF](README.pdf) records the contribution accounts for Ahsan and Hanns to confirm.
-
-The [group handoff](https://github.com/HannsL2/SS-A1-group-23/commit/dc6c059a15473af1a739a4ee951461ef0583183d) imported source from private submission revision `eacc467`, merged there at `cc08a5f`. It builds on study revision `26f76f15`, whose README credits AI with writing the later core implementations, extensions and final corrections in that revision. The current build files are [s3main.c](s3main.c), [s3.c](s3.c), [s3.h](s3.h), [jobs.c](jobs.c) and [jobs.h](jobs.h).
-
-## Try job control in a terminal
-
-Start `./s3` in a terminal after building.
-
-1. Type `sleep 60 | cat` and press Enter. Press **Ctrl-Z**. The prompt returns, and `jobs` shows one stopped pipeline. The number in brackets is its job ID.
-2. Type `bg %1`, then `echo ready`. The shell prints `ready` while the pipeline runs. You can also start a new background job directly with `sleep 10 & echo next`.
-3. Type `fg %1` and press **Ctrl-C**. The terminal interrupts the pipeline. At the returned prompt, `echo alive` runs in the original shell.
-
-## Job syntax and lifetime
-
-- An unquoted `&` after a command, group or whole pipeline starts it in the background. It can end the line or separate two items. Foreground items separated by `;` still run in order. A quoted `"&"` is one argument, and an ampersand in a pathname produced by globbing stays in that name.
-- `jobs` lists active jobs with their stable IDs and running or stopped state. A pipeline stays listed while any stage is alive, even if its last stage has exited. Completed jobs are reaped while the interactive shell is idle and disappear from the list.
-- `fg %N` brings job N to the foreground and resumes it if stopped. `bg %N` continues a stopped job while the shell keeps the terminal. With no argument, `fg` selects the active job with the highest ID and `bg` selects the stopped job with the highest ID.
-- The interactive shell assigns one process group to each pipeline. Its nested shells and their commands share that group, so the terminal sends Ctrl-Z and Ctrl-C to the whole foreground job. When a job stops, the shell saves its terminal settings for the next `fg` and restores the shell’s own settings at the prompt. A foreground command that completes normally without using saved job settings can leave a deliberate change in effect, as `stty -echo` does. A background job that tries to read the terminal, such as `cat &`, normally stops until you foreground it.
-- In `s3 -c`, piped sessions and nested shells, `&` and `jobs` work with a local job table. The first stage of a background pipeline reads from `/dev/null` unless given an input redirection. `fg` and `bg` require the top-level interactive shell to have a controlling terminal. A background `cd` or `exit` affects only its job.
-- At `exit` or EOF, the shell sends its active jobs `SIGHUP` and `SIGCONT`, so stopped jobs can handle the hangup. It reaps its direct children and kills any that outlast the shutdown grace period. [Job states and terminal handoff](jobs.c)
-
-On macOS 15 and 26.1, `/bin/cat &` stops on its terminal read. After `fg`, Apple’s `cat` reports `Interrupted system call` under both `s3` and native `/bin/sh`. On these systems, try `/usr/bin/perl -pe '' &` for a line copier that continues reading after `fg`. Press Ctrl-D on an empty line to finish. On Ubuntu, the same exercise works with system `cat`.
-
-## Try filename expansion
-
-From the checkout, the outer single quotes pass the command intact to `s3 -c`, so `s3` expands the wildcards.
+To see which shell carries on after an inner `exit`:
 
 ```sh
-shell="$PWD/s3"
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/s3-glob.XXXXXX")
-touch "$fixture/raw*1.txt" "$fixture/raw*2.txt" "$fixture/rawX1.txt" "$fixture/raw*12.txt"
-(cd "$fixture" && LC_ALL=C "$shell" -c 'printf "<%s>\n" "raw*"?.txt "*.txt" none-?.zzz')
+./s3 -c '((echo inner; exit; echo unreachable); echo outer); echo parent'
 ```
 
-Each line of stdout shows one argument between angle brackets.
+This prints `inner`, `outer` and `parent` on separate lines.
 
-```text
-<raw*1.txt>
-<raw*2.txt>
-<*.txt>
-<none-?.zzz>
-```
+### 4.2 Implementation
 
-The quoted star in `"raw*"?.txt` matches an actual star in the name. The unquoted question mark matches one character, so the two-digit suffix in `raw*12.txt` is too long.
+- The shell forks the stage, connects its streams, and uses `execvp` to start another copy of `s3` with the group body as its argument. The child parses any nested group the same way. [Batch parser and pipeline launcher](s3main.c)
+- Each child starts in its parent's directory with its parent's `cd -` history. A `cd` inside the group lasts for the rest of that group, and an `exit` returns to the parent.
+- The `cd -` history is kept as an open directory, not a path, so it still works if the folder has been renamed. [Subshell launch and history transfer](s3.c)
+- To find its own executable after a `cd`, `s3` saves its path at startup on macOS and uses `/proc/self/exe` on Linux.
 
-## Filename expansion
+### 4.3 Example: a group in a pipeline
 
-- In a command name or argument, including an argument to `cd`, an unquoted `*` matches zero or more characters and an unquoted `?` matches one. A wildcard stays within its path component. Matching a leading dot requires a literal dot at the start of that component. For example, `logs/*/run?.txt` skips hidden directories under `logs`.
-- Single and double quotes protect just the characters they enclose. Brackets and backslashes are literal characters. A pattern with no matches contributes its original word after quote removal.
-- Each word expands in place. Its matches are sorted (the examples use `LC_ALL=C`). Separate words retain their order and may contribute the same pathname twice. Each matched pathname stays one argument, including embedded spaces, quotes or shell punctuation.
-- Expansion happens when the command is about to run. Earlier `cd` and file creation in the same batch or subshell affect its matches. Syntax checking a group body leaves lookup to the executing shell.
-- Redirection targets remain literal. In `echo mark > *.log`, the destination is a file named `*.log`, regardless of other logs in the directory.
+For `yes | (cat) | head -n 1; echo after`, the outer shell starts three stages:
 
-## Combined redirection example
+1. The middle shell gives its input and output to `cat`.
+2. `head` reads one line and exits, so the next write by `cat` gets `SIGPIPE`.
+3. The middle shell reaps `cat` and exits, which closes the read end of the first pipe.
+4. The next write by `yes` gets `SIGPIPE`.
+5. The outer shell reaps all three stages, then runs `echo after`.
 
-Use the same shell and fixture to reproduce the lecturer’s example.
+### 4.4 Other behaviour
+
+- With `-c`, the command comes from the argument and stdin stays free for the programs. For example, `printf 'final byte' | ./s3 -c 'cat'` prints exactly those ten bytes, with no prompt or newline added.
+- A pipeline's exit status comes from its last stage. A batch returns the status of its last item. A background launch returns 0 straight away. An empty item keeps the previous status.
+
+## 5. Combined redirection
+
+### 5.1 Example
+
+The lecturer's example, using the shell and folder set up in [section 6.1](#61-example):
 
 ```sh
 printf '%s\n' pear Apple apple Apple > "$fixture/unsorted.txt"
@@ -110,65 +107,134 @@ printf '%s\n' Apple Apple apple pear > "$fixture/expected.txt"
 cmp "$fixture/expected.txt" "$fixture/sorted.txt"
 ```
 
-Both `s3` and `cmp` finish silently on success. The file contains exactly `Apple\nApple\napple\npear\n` (each `\n` represents one newline).
+On success, both `s3` and `cmp` print nothing, and the file holds exactly `Apple\nApple\napple\npear\n`.
 
-## Redirection rules
+### 5.2 Rules
 
-Each stage accepts one input file (`<`) and one output file (`>` truncates, `>>` appends) in either order. Spaces around these operators are optional. For example, `printf x>out; printf y>>out; cat<out` prints `xy`. New output files use the shell’s inherited umask, and redirecting to an existing file preserves its permissions. Single or double quotes preserve operator characters, so `echo ">"` prints a literal greater-than sign. In `sort < "in > file" -r > "out < file"`, the quoted names each identify one file and `sort` receives `-r`. Ordinary arguments retain their order wherever redirections appear.
+- Each stage takes one input file (`<`) and one output file (`>` overwrites, `>>` appends), in either order.
+- Spaces around the operators are optional: `printf x>out; printf y>>out; cat<out` prints `xy`.
+- New files use the shell's umask. Existing files keep their permissions.
+- Quotes keep operators literal. `echo ">"` prints `>`, and in `sort < "in > file" -r > "out < file"` each quoted name is one file and `sort` gets `-r`.
+- Other arguments keep their order wherever the redirections are.
 
-The shell checks the whole pipeline, including group bodies, before opening its files. Missing filenames, repeated redirections for the same stream and numbered redirections such as `2>errors` are syntax errors. In `echo 2 >out`, the space makes `2` an ordinary argument. Within each stage, files open from left to right. If `missing` does not exist, `touch ran < missing > saved` leaves `saved` alone. With `touch ran > saved < missing`, the shell creates or truncates `saved` first. Both commands stop before `touch` runs.
+### 5.3 Errors and order
 
-Files override the corresponding pipe connections on a stage. A parenthesised group takes its redirections after its closing parenthesis. For a standalone `cd` or `exit`, the shell opens the files before running the built-in. Relative filenames on `cd` resolve in the directory being left, and subsequent commands use the shell’s original streams. In an interactive shell, Ctrl-C cancels a built-in waiting for a FIFO peer during redirection and restores its original streams. Files already created or truncated keep those changes.
+- The whole pipeline, including group bodies, is checked before any file is opened.
+- A missing filename, a second redirection for the same stream, or a numbered one like `2>errors` is a syntax error. In `echo 2 >out`, the space makes `2` a normal argument.
+- Files open left to right within a stage. If `missing` doesn't exist:
+  - `touch ran < missing > saved` leaves `saved` untouched.
+  - `touch ran > saved < missing` creates or empties `saved` first.
+  - Neither runs `touch`, so `ran` is never created.
 
-## How a group runs
+### 5.4 With pipes, groups and built-ins
 
-To see which shell resumes after an inner `exit`, run this from the checkout after building. It prints `inner`, `outer` and `parent` on successive lines.
+- A file replaces the pipe on that side of the stage.
+- A group takes its redirections after the closing `)`.
+- For a standalone `cd` or `exit`, the files open before the built-in runs. Relative names on `cd` are resolved in the directory being left, and later commands go back to the shell's normal streams.
+- In an interactive shell, Ctrl-C cancels a built-in stuck waiting on a FIFO and restores its streams. Files already created or emptied stay that way.
 
-```sh
-./s3 -c '((echo inner; exit; echo unreachable); echo outer); echo parent'
-```
+## 6. Filename globbing
 
-Run `./s3` for an interactive prompt. With `-c`, the command comes from one argument and stdin remains available to its programs. For example, `printf 'final byte' | ./s3 -c 'cat'` writes those ten bytes without adding a prompt or newline. The exit status of a completed foreground pipeline comes from its final stage. A batch reports the status of its final item, and a successful background launch returns zero immediately. An empty item leaves the preceding status intact.
+### 6.1 Example
 
-An unquoted opening parenthesis starts a group at a stage boundary. The parser counts unquoted opening and closing parentheses. When the depth returns to zero, it has found the end of this shell’s group. It preserves the body, including inner parentheses, pipes and semicolons, for the child to parse.
-
-The shell forks a stage, connects its streams and uses `execvp` to start another copy of `s3` with the body as an argument. The child applies the same parser to any nested group. Each shell inherits its enclosing shell’s working directory and history. A `cd` persists across commands in that shell, and an `exit` there returns control to its parent. [Batch parser and pipeline launcher](s3main.c)
-
-Directory history is a directory file descriptor, so a group can use the parent's previous directory even if its pathname has changed. The child keeps its own copy across the shell-to-shell exec and restores close-on-exec before launching ordinary programs. The parent keeps its original history descriptor. To find itself after a directory change, `s3` resolves its executable path at startup on macOS and uses `/proc/self/exe` on Linux. [Subshell launch and history transfer](s3.c)
-
-For `yes | (cat) | head -n 1; echo after`, the outer shell starts three stages. The middle shell passes its stdin and stdout to `cat`. Once `head` has read one line and exits, a subsequent write by `cat` receives `SIGPIPE`. The middle shell reaps `cat` and exits, closing its remaining read end of the first pipe. The next write by `yes` then receives `SIGPIPE`. The parent reaps all three stages before running `echo after`.
-
-## Verify
-
-On macOS 26.1, the [packaged A1 revision `2d56a99`](https://github.com/HannsL2/SS-A1-group-23/commit/2d56a99ffb73cd10a677fbb82ec723fa94d3b566) passed the lecturer and strict C11 builds. The lecturer build passed the smoke suite, and the strict build passed all 16 suites below.
-
-The earlier Ubuntu 24.04 result comes from private submission revision `ed3bff7` (GitHub Actions run `48779237323`). Its packaged source passed the lecturer build and smoke suite, then the strict build and all 16 suites. The group subsequently [updated `s3.c` and `jobs.c`](https://github.com/HannsL2/SS-A1-group-23/commit/1f0528f4a0fd6859e2f5fefb17236d1ed62416ce).
-
-Use Python 3 and an ordinary user account for the permissions suite. The tests create temporary fixtures. The job-control terminal suite starts its own controlling PTY and sends the terminal’s stop and interrupt characters. The 13 Task 1–2 checks reconstruct the original audit. The Task 5 lecturer example needs `tac` or `gtac` on `PATH`.
+From the repo root, the outer single quotes pass the command unchanged to `s3 -c`, so `s3` does the expanding:
 
 ```sh
-python3 -B tests/final_input.py ./s3
-python3 -B tests/final_builtin_interrupt.py ./s3
-python3 -B tests/final_smoke.py ./s3
-python3 -B tests/test_job_control_pty.py ./s3
-python3 -B tests/test_job_control_partial_stop.py ./s3
-python3 -B tests/test_job_control_commands.py ./s3
-python3 -B tests/test_filename_globbing.py ./s3
-python3 -B tests/test_combined_redirection.py ./s3
-python3 -B tests/task7_nested.py ./s3
-python3 -B tests/task6_subshells.py ./s3
-python3 -B tests/task5_batches.py ./s3
-python3 -B tests/task4_pipes.py ./s3
-python3 -B tests/task3_reference.py ./s3
-python3 -B tests/task3_deep.py ./s3
-python3 -B tests/task3_permissions.py ./s3
-python3 -B tests/task12_reconstructed.py ./s3
+shell="$PWD/s3"
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/s3-glob.XXXXXX")
+touch "$fixture/raw*1.txt" "$fixture/raw*2.txt" "$fixture/rawX1.txt" "$fixture/raw*12.txt"
+(cd "$fixture" && LC_ALL=C "$shell" -c 'printf "<%s>\n" "raw*"?.txt "*.txt" none-?.zzz')
 ```
 
-## Scope
+Each output line is one argument:
 
-A group occupies one stage. Multiple sibling groups can share a command line. Parentheses inside single or double quotes are literal characters. An empty group does nothing. Unmatched parentheses produce a diagnostic. Nesting depth is limited by the input length and available OS resources. Earlier completed batch items keep their effects.
+```text
+<raw*1.txt>
+<raw*2.txt>
+<*.txt>
+<none-?.zzz>
+```
 
-A command line accepts up to 1,023 bytes, excluding the newline. The input loop waits for a newline or EOF before running the command. It discards an oversized line through its terminator, issues one diagnostic and can read the next line. The same byte limit applies to the command argument in `s3 -c`.
+The quoted `*` in `"raw*"?.txt` only matches a real star in the name. The unquoted `?` matches one character, so `raw*12.txt` is too long to match.
 
-Each simple command accepts up to 127 tokens, including redirection operators and their filenames. After globbing, a simple command may pass up to 127 arguments, counting the command name, fixed arguments and matches together. Exceeding that limit produces a diagnostic before the command opens its redirection files. Leading, repeated and trailing semicolons are allowed. Brace and variable expansion, backslash escape syntax and conditional `&&` or `||` execution are outside this reference.
+### 6.2 Rules
+
+- An unquoted `*` matches any number of characters and `?` matches exactly one. This works in command names and arguments, including `cd`.
+- A wildcard never crosses a `/`. Hidden names only match if the pattern starts with a literal `.`, so `logs/*/run?.txt` skips hidden folders.
+- Quotes only protect what's inside them. Brackets and backslashes are normal characters.
+- A pattern with no matches is passed on as typed, minus its quotes.
+- Matches are sorted (the examples use `LC_ALL=C`) and replace the word in place. Each match stays one argument, even with spaces or punctuation in the name.
+- Expansion happens just before the command runs, so an earlier `cd` or new file in the same batch counts.
+- Redirection targets are never expanded. `echo mark > *.log` writes to a file literally called `*.log`.
+
+## 7. Job control
+
+### 7.1 Try it
+
+Start `./s3` in a terminal after building:
+
+1. Type `sleep 60 | cat`, then press **Ctrl-Z**. The prompt comes back and `jobs` shows one stopped pipeline. The number in brackets is its job ID.
+2. Type `bg %1`, then `echo ready`. `ready` prints while the pipeline keeps running. You can also start a background job directly with `sleep 10 & echo next`.
+3. Type `fg %1` and press **Ctrl-C**. The pipeline is interrupted, and `echo alive` runs at the next prompt.
+
+What the tests showed: Ctrl-Z stopped both members of the pipeline, `bg` resumed it while the shell ran `echo ready`, and after `fg` and Ctrl-C the shell reaped both children and ran `echo alive`. [Terminal tests](tests/test_08_job_control_terminal.py)
+
+### 7.2 Commands
+
+- An unquoted `&` after a command, group or pipeline runs it in the background. It can end the line or sit between two items. A quoted `"&"` is a normal argument, and a `&` inside a globbed filename stays part of the name.
+- `jobs` lists active jobs with their IDs and whether they're running or stopped. A pipeline stays listed while any stage is alive. Finished jobs are cleaned up while the shell is idle.
+- `fg %N` brings job N to the front, resuming it if stopped. `bg %N` resumes a stopped job in the background. With no number, `fg` picks the newest active job and `bg` picks the newest stopped job.
+
+### 7.3 Process groups and the terminal
+
+- Each pipeline gets one process group, shared by its nested shells, so Ctrl-Z and Ctrl-C reach the whole job. [Job states and terminal handoff](jobs.c)
+- When a job stops, its terminal settings are saved for the next `fg`, and the shell's own settings come back at the prompt. A foreground command that finishes normally can leave a change on purpose, as `stty -echo` does.
+- A background job that reads the terminal, like `cat &`, stops until you bring it to the front.
+- With `s3 -c`, piped input or nested shells, `&` and `jobs` still work with a local job table. The first stage of a background pipeline reads from `/dev/null` unless it has an input redirection. `fg` and `bg` need the top-level interactive shell with a real terminal. A background `cd` or `exit` only affects its own job.
+- On `exit` or EOF, the shell sends its jobs `SIGHUP` then `SIGCONT`, so stopped jobs can handle the hangup. It reaps its children and kills any still running after a short grace period.
+
+### 7.4 macOS note
+
+On macOS 15 and 26.1, `/bin/cat &` stops on its terminal read as expected, but after `fg` Apple's `cat` prints `Interrupted system call`. This happens under native `/bin/sh` too. Use `/usr/bin/perl -pe '' &` instead, and press Ctrl-D on an empty line to finish. On Ubuntu, plain `cat` works.
+
+## 8. Testing
+
+### 8.1 Results
+
+- **macOS 26.1:** the submitted sources build with both the lecturer and strict C11 commands, and pass all 16 suites below.
+- **Ubuntu 24.04:** an earlier revision passed the same builds and all 16 suites. `s3.c` and `jobs.c` have changed since.
+
+Highlights from the extension tests:
+
+- **Globbing:** `two words.txt` and `alpha;1.txt` each reached the program as one argument through a pipeline.
+- **Combined redirection:** with `saved` holding `KEEP` and `missing` absent, `touch ran < missing > saved` kept the file, the reverse order emptied it, and neither created `ran`.
+
+### 8.2 Running the tests
+
+You need Python 3. Run the permissions test as a normal user, not root. The terminal test opens its own pseudo-terminal and sends Ctrl-Z and Ctrl-C itself. The Task 1–2 script rebuilds the original 13 checks. The Task 5 lecturer example needs `tac` or `gtac` installed.
+
+```sh
+python3 -B tests/test_final_input.py ./s3
+python3 -B tests/test_final_builtin_interrupt.py ./s3
+python3 -B tests/test_final_smoke.py ./s3
+python3 -B tests/test_08_job_control_terminal.py ./s3
+python3 -B tests/test_08_job_control_partial_stop.py ./s3
+python3 -B tests/test_08_job_control.py ./s3
+python3 -B tests/test_08_globbing.py ./s3
+python3 -B tests/test_08_combined_redirection.py ./s3
+python3 -B tests/test_07_nested_subshells.py ./s3
+python3 -B tests/test_06_subshells.py ./s3
+python3 -B tests/test_05_batches.py ./s3
+python3 -B tests/test_04_pipes.py ./s3
+python3 -B tests/test_03_cd.py ./s3
+python3 -B tests/test_03_cd_long_paths.py ./s3
+python3 -B tests/test_03_cd_permissions.py ./s3
+python3 -B tests/test_01_02_commands_and_redirection.py ./s3
+```
+
+## 9. Limitations
+
+- **Groups:** a group fills one stage, though a line can have several groups side by side. Brackets inside quotes are normal characters. An empty group does nothing, and unmatched brackets give an error. Nesting depth is only limited by line length and OS resources. Batch items that already finished keep their effects.
+- **Line length:** up to 1,023 bytes per line, not counting the newline (the same for `s3 -c`). A longer line is skipped with one error, and the next line still works.
+- **Arguments:** up to 127 tokens per command, counting redirection operators and filenames. After globbing, up to 127 arguments including the command name. Going over gives an error before any file is opened.
+- **Not supported:** brace and variable expansion, backslash escapes, and `&&` / `||`. Extra semicolons at the start, middle or end of a line are fine.

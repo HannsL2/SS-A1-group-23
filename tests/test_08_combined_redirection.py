@@ -7,9 +7,9 @@ import stat
 import subprocess
 import tempfile
 
-from task4_pipes import check, equal
-from task6_subshells import Suite
-from test_job_control_pty import Session
+from test_04_pipes import check, equal
+from test_06_subshells import Suite
+from test_08_job_control_terminal import Session
 
 
 UNSORTED = b"pear\nApple\nbanana\nApple\nZebra\n"

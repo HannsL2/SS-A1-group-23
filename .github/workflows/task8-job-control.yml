@@ -1,0 +1,54 @@
+name: Assignment 1 shell verification
+on:
+  push:
+    branches: [reference/ai-task-8-job-control, reference/assignment-1-final]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Make GNU tac available on macOS
+        if: runner.os == 'macOS'
+        run: command -v tac || command -v gtac || brew install coreutils
+      - name: Lecturer build and cross-feature smoke test
+        run: |
+          gcc *.c -o s3
+          python3 -B tests/final_smoke.py ./s3
+      - name: Strict builds
+        run: |
+          set -eu
+          cc --version
+          for baseline in 5b66af82950ac2bd50018dfec18c902003d49cc3 129ce4b47bf2f66e8c1354b55302d839ebb7efd8; do
+            mkdir "$RUNNER_TEMP/$baseline"
+            git archive "$baseline" s3main.c s3.c s3.h | tar -x -C "$RUNNER_TEMP/$baseline"
+            (cd "$RUNNER_TEMP/$baseline" && cc -std=c11 -Wall -Wextra -Wpedantic -Werror *.c -o s3)
+          done
+          cc -std=c11 -Wall -Wextra -Wpedantic -Werror s3main.c s3.c jobs.c -o s3
+      - name: Final-audit regressions
+        run: |
+          python3 -B tests/final_input.py ./s3
+          python3 -B tests/final_builtin_interrupt.py ./s3
+          python3 -B tests/final_smoke.py ./s3
+      - name: Job-control commands and controlling-terminal acceptance
+        run: |
+          python3 -B tests/task8_jobs_commands.py ./s3
+          python3 -B tests/task8_jobs_pty.py ./s3
+          python3 -B tests/task8_partial_stop.py ./s3
+      - name: Earlier regressions
+        run: |
+          set -eu
+          python3 -B tests/task8_globbing.py ./s3 --baseline "$RUNNER_TEMP/129ce4b47bf2f66e8c1354b55302d839ebb7efd8/s3"
+          python3 -B tests/task8_redirection.py ./s3 --baseline "$RUNNER_TEMP/5b66af82950ac2bd50018dfec18c902003d49cc3/s3"
+          for suite in task12_reconstructed task3_reference task3_deep task3_permissions task4_pipes task5_batches task6_subshells task7_nested; do
+            python3 -B "tests/$suite.py" ./s3
+          done

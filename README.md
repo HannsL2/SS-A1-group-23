@@ -22,7 +22,6 @@ This is Group 23's shell, `s3`, for Software Systems Assignment 1. It covers all
 | [s3.c](s3.c) / [s3.h](s3.h) | Commands, redirection, `cd`, subshells and globbing |
 | [jobs.c](jobs.c) / [jobs.h](jobs.h) | Job table, process groups and terminal handoff |
 | [README.pdf](README.pdf) | Submission PDF |
-| [submission/02730851_CID2.zip](submission/02730851_CID2.zip) | A1 archive: the five source files and the PDF (`CID2` is a placeholder for the second CID) |
 
 ## 2. Build and run
 

@@ -569,7 +569,8 @@ int foreground(Job *job, int *gate_write)
     if (has_terminal) {
         give_terminal(shell_group);
         if (job_state(job) == STOPPED) {
-            job->has_modes = terminal_modes(&job->modes, true) == 0;  // save its settings for the next fg
+            // save its settings for the next fg
+            job->has_modes = terminal_modes(&job->modes, true) == 0;
         }
     }
     if (has_shell_modes && !keep_terminal_changes) {

@@ -178,7 +178,8 @@ int launch_program(Stage stages[], int count, int previous_fd,
         }
         return 1;
     }
-    return jobs_start(job, pgid, background, &gate.release[1]);  // wait for it, or leave it in the background
+    // wait for it, or leave it in the background
+    return jobs_start(job, pgid, background, &gate.release[1]);
 }
 
 // previous_fd == NULL means only check the syntax, don't run anything
@@ -223,7 +224,8 @@ int run_item(StageText stage_text[], int count, int *previous_fd,
     if (status == 0 && previous_fd != NULL) {
         if (!background && count == 1 && stages[0].kind != EXTERNAL_COMMAND &&
             stages[0].kind != SUBSHELL) {
-            status = run_parent_builtin(&stages[0], previous_fd);  // cd / exit / jobs on their own run in the shell itself
+            // cd / exit / jobs on their own run in the shell itself
+            status = run_parent_builtin(&stages[0], previous_fd);
         } else {
             status = launch_program(stages, count, *previous_fd, background, command);
         }
@@ -262,7 +264,9 @@ int run_batch(char *line, int *previous_fd, StageText stages[])
         }
         if (*p == '(') {
             if (group_depth == 0) {
-                if (current.after_group != NULL || p != current.text + strspn(current.text, " \t")) {
+                // a "(" is only allowed at the start of a stage (after any spaces)
+                char *stage_start = current.text + strspn(current.text, " \t");
+                if (current.after_group != NULL || p != stage_start) {
                     fputs("s3: expected a separator before '('\n", stderr);
                     return 2;
                 }
@@ -340,7 +344,8 @@ int main(int argc, char *argv[])
     StageText stages[MAX_LINE];  // can't have more stages than characters
     int previous_fd;
     char *command = NULL;
-    bool nested = argc == 4 && strcmp(argv[1], "--subshell") == 0;  // started by a parent s3 for a ( ) group
+    // started by a parent s3 for a ( ) group
+    bool nested = argc == 4 && strcmp(argv[1], "--subshell") == 0;
     if (nested) {
         if (!restore_history(argv[2], &previous_fd)) {
             return 2;

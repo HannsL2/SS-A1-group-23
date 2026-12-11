@@ -9,8 +9,7 @@
 - [5. Combined redirection](#5-combined-redirection)
 - [6. Filename globbing](#6-filename-globbing)
 - [7. Job control](#7-job-control)
-- [8. Testing](#8-testing)
-- [9. Limitations](#9-limitations)
+- [8. Limitations](#8-limitations)
 
 ## 1. Introduction
 
@@ -90,9 +89,9 @@ This prints `inner`, `outer` and `parent` on separate lines.
 
 ### 4.2 Implementation
 
-- The shell forks the stage, connects its streams, and uses `execvp` to start another copy of `s3` with the group body as its argument. The child parses any nested group the same way. [Batch parser and pipeline launcher](s3main.c)
+- The shell forks the stage, connects its streams, and uses `execvp` to start another copy of `s3` with the group body as its argument. The child parses any nested group the same way.
 - Each child starts in its parent's directory with its parent's `cd -` history. A `cd` inside the group lasts for the rest of that group, and an `exit` returns to the parent.
-- The `cd -` history is kept as an open directory, not a path, so it still works if the folder has been renamed. [Subshell launch and history transfer](s3.c)
+- The `cd -` history is kept as an open directory, not a path, so it still works if the folder has been renamed.
 - To find its own executable after a `cd`, `s3` saves its path at startup on macOS and uses `/proc/self/exe` on Linux.
 
 ### 4.3 Example: a group in a pipeline
@@ -107,30 +106,27 @@ For `yes | (cat) | head -n 1; echo after`, the outer shell starts three stages:
 
 ### 4.4 Other behaviour
 
-- With `-c`, the command comes from the argument and stdin stays free for the programs. For example, `printf 'final byte' | ./s3 -c 'cat'` prints exactly those ten bytes, with no prompt or newline added.
+- With `-c`, the command comes from the argument, so stdin stays free for the programs it runs.
 - A pipeline's exit status comes from its last stage. A batch returns the status of its last item. A background launch returns 0 straight away. An empty item keeps the previous status.
 
 ## 5. Combined redirection
 
 ### 5.1 Example
 
-The lecturer's example, using the shell and folder set up in [section 6.1](#61-example):
+Run these in `./s3`:
 
 ```sh
-printf '%s\n' pear Apple apple Apple > "$fixture/unsorted.txt"
-printf '%s\n' 'This longer line should disappear completely.' > "$fixture/sorted.txt"
-printf '%s\n' Apple Apple apple pear > "$fixture/expected.txt"
-(cd "$fixture" && LC_ALL=C "$shell" -c 'sort < unsorted.txt > sorted.txt')
-cmp "$fixture/expected.txt" "$fixture/sorted.txt"
+printf 'pear\napple\nbanana\n' > in.txt
+sort < in.txt > out.txt
+cat out.txt
 ```
 
-On success, both `s3` and `cmp` print nothing, and the file holds exactly `Apple\nApple\napple\npear\n`.
+`cat` prints `apple`, `banana` and `pear` on separate lines. The order of `<` and `>` doesn't matter, so `sort > out.txt < in.txt` does the same thing.
 
 ### 5.2 Rules
 
 - Each stage takes one input file (`<`) and one output file (`>` overwrites, `>>` appends), in either order.
 - Spaces around the operators are optional: `printf x>out; printf y>>out; cat<out` prints `xy`.
-- New files use the shell's umask. Existing files keep their permissions.
 - Quotes keep operators literal. `echo ">"` prints `>`, and in `sort < "in > file" -r > "out < file"` each quoted name is one file and `sort` gets `-r`.
 - Other arguments keep their order wherever the redirections are.
 
@@ -147,32 +143,32 @@ On success, both `s3` and `cmp` print nothing, and the file holds exactly `Apple
 
 - A file replaces the pipe on that side of the stage.
 - A group takes its redirections after the closing `)`.
-- For a standalone `cd` or `exit`, the files open before the built-in runs. Relative names on `cd` are resolved in the directory being left, and later commands go back to the shell's normal streams.
-- In an interactive shell, Ctrl-C cancels a built-in stuck waiting on a FIFO and restores its streams. Files already created or emptied stay that way.
+- For a standalone `cd` or `exit`, the files open before the built-in runs, and later commands go back to the shell's normal streams.
 
 ## 6. Filename globbing
 
 ### 6.1 Example
 
-From the repo root, the outer single quotes pass the command unchanged to `s3 -c`, so `s3` does the expanding:
+Run these in `./s3`, in an empty folder:
 
 ```sh
-shell="$PWD/s3"
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/s3-glob.XXXXXX")
-touch "$fixture/raw*1.txt" "$fixture/raw*2.txt" "$fixture/rawX1.txt" "$fixture/raw*12.txt"
-(cd "$fixture" && LC_ALL=C "$shell" -c 'printf "<%s>\n" "raw*"?.txt "*.txt" none-?.zzz')
+touch a1.txt a2.txt b1.txt notes.md
+echo *.txt
+echo a?.txt
+echo "*.txt"
+echo *.zzz
 ```
 
-Each output line is one argument:
+This prints:
 
 ```text
-<raw*1.txt>
-<raw*2.txt>
-<*.txt>
-<none-?.zzz>
+a1.txt a2.txt b1.txt
+a1.txt a2.txt
+*.txt
+*.zzz
 ```
 
-The quoted `*` in `"raw*"?.txt` only matches a real star in the name. The unquoted `?` matches one character, so `raw*12.txt` is too long to match.
+`*` matches any number of characters and `?` matches exactly one. In quotes, `*` is just a normal character. A pattern with no matches, like `*.zzz`, is passed on as typed.
 
 ### 6.2 Rules
 
@@ -180,7 +176,7 @@ The quoted `*` in `"raw*"?.txt` only matches a real star in the name. The unquot
 - A wildcard never crosses a `/`. Hidden names only match if the pattern starts with a literal `.`, so `logs/*/run?.txt` skips hidden folders.
 - Quotes only protect what's inside them. Brackets and backslashes are normal characters.
 - A pattern with no matches is passed on as typed, minus its quotes.
-- Matches are sorted (the examples use `LC_ALL=C`) and replace the word in place. Each match stays one argument, even with spaces or punctuation in the name.
+- Matches are sorted and replace the word in place. Each match stays one argument, even with spaces or punctuation in the name.
 - Expansion happens just before the command runs, so an earlier `cd` or new file in the same batch counts.
 - Redirection targets are never expanded. `echo mark > *.log` writes to a file literally called `*.log`.
 
@@ -194,8 +190,6 @@ Start `./s3` in a terminal after building:
 2. Type `bg %1`, then `echo ready`. `ready` prints while the pipeline keeps running. You can also start a background job directly with `sleep 10 & echo next`.
 3. Type `fg %1` and press **Ctrl-C**. The pipeline is interrupted, and `echo alive` runs at the next prompt.
 
-When we tested this, Ctrl-Z stopped both members of the pipeline, `bg` resumed it while the shell ran `echo ready`, and after `fg` and Ctrl-C the shell reaped both children and ran `echo alive`.
-
 ### 7.2 Commands
 
 - An unquoted `&` after a command, group or pipeline runs it in the background. It can end the line or sit between two items. A quoted `"&"` is a normal argument, and a `&` inside a globbed filename stays part of the name.
@@ -204,29 +198,16 @@ When we tested this, Ctrl-Z stopped both members of the pipeline, `bg` resumed i
 
 ### 7.3 Process groups and the terminal
 
-- Each pipeline gets one process group, shared by its nested shells, so Ctrl-Z and Ctrl-C reach the whole job. [Job states and terminal handoff](jobs.c)
+- Each pipeline gets one process group, shared by its nested shells, so Ctrl-Z and Ctrl-C reach the whole job.
 - When a job stops, its terminal settings are saved for the next `fg`, and the shell's own settings come back at the prompt. A foreground command that finishes normally can leave a change on purpose, as `stty -echo` does.
 - A background job that reads the terminal, like `cat &`, stops until you bring it to the front.
 - With `s3 -c`, piped input or nested shells, `&` and `jobs` still work with a local job table. The first stage of a background pipeline reads from `/dev/null` unless it has an input redirection. `fg` and `bg` need the top-level interactive shell with a real terminal. A background `cd` or `exit` only affects its own job.
 - On `exit` or EOF, the shell sends its jobs `SIGHUP` then `SIGCONT`, so stopped jobs can handle the hangup. It reaps its children and kills any still running after a short grace period.
 
-### 7.4 macOS note
-
-On macOS 15 and 26.1, `/bin/cat &` stops on its terminal read as expected, but after `fg` Apple's `cat` prints `Interrupted system call`. This happens under native `/bin/sh` too. Use `/usr/bin/perl -pe '' &` instead, and press Ctrl-D on an empty line to finish. On Ubuntu, plain `cat` works.
-
-## 8. Testing
-
-We tested every section on macOS 26.1 and Ubuntu 24.04, with both the lecturer's build and the strict C11 build. This covered the lecturer's examples for each section, plus extra cases for redirection order, deep and renamed directories, nested subshells and job control in a real terminal.
-
-Some results from the extension tests:
-
-- **Globbing:** `two words.txt` and `alpha;1.txt` each reached the program as one argument through a pipeline.
-- **Combined redirection:** with `saved` holding `KEEP` and `missing` absent, `touch ran < missing > saved` kept the file, the reverse order emptied it, and neither created `ran`.
-- **Job control:** Ctrl-Z stopped every stage of a pipeline, `bg` and `fg` resumed it, and Ctrl-C after `fg` interrupted the whole pipeline.
-
-## 9. Limitations
+## 8. Limitations
 
 - **Groups:** a group fills one stage, though a line can have several groups side by side. Brackets inside quotes are normal characters. An empty group does nothing, and unmatched brackets give an error. Nesting depth is only limited by line length and OS resources. Batch items that already finished keep their effects.
 - **Line length:** up to 1,023 bytes per line, not counting the newline (the same for `s3 -c`). A longer line is skipped with one error, and the next line still works.
 - **Arguments:** up to 127 tokens per command, counting redirection operators and filenames. After globbing, up to 127 arguments including the command name. Going over gives an error before any file is opened.
+- **`exit` takes no status:** `exit 5` exits with status 0, like plain `exit`.
 - **Not supported:** brace and variable expansion, backslash escapes, and `&&` / `||`. Extra semicolons at the start, middle or end of a line are fine.

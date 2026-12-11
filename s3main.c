@@ -60,8 +60,8 @@ void join_job(pid_t pgid, LaunchGate *gate)
 }
 
 // Child side of one stage: hook stdin/stdout up to the pipes, then run it
-void start_stage(Stage *stage, int previous_fd, int input,
-                 int next[2], bool null_input)
+void child(Stage *stage, int previous_fd, int input,
+           int next[2], bool null_input)
 {
     if (next[0] >= 0) {
         // don't need the read end of our own output pipe
@@ -81,15 +81,15 @@ void start_stage(Stage *stage, int previous_fd, int input,
     if (next[1] >= 0 && !connect_stream(next[1], STDOUT_FILENO)) {
         _exit(1);
     }
-    execute_child(stage, previous_fd);  // never comes back
+    child_with_redirection(stage, previous_fd);  // never comes back
 }
 
 // Forks one child per stage and chains them with pipes,
 // then hands the job to jobs.c to wait on (or leave in the background)
-int launch_pipeline(Stage stages[], int count, int previous_fd,
-                    bool background, const char *command)
+int launch_program(Stage stages[], int count, int previous_fd,
+                   bool background, char *command)
 {
-    jobs_reap();  // clean up finished jobs first
+    reap();  // clean up finished jobs first
     bool grouped = jobs_group_pipeline(background);  // does it get its own process group?
     bool null_input = background && !jobs_interactive();  // bg job in a script reads /dev/null
     LaunchGate gate;
@@ -125,7 +125,7 @@ int launch_pipeline(Stage stages[], int count, int previous_fd,
             } else {
                 join_job(-1, &gate);  // -1 = stay in the current group
             }
-            start_stage(&stages[i], previous_fd, input, next, null_input && i == 0);
+            child(&stages[i], previous_fd, input, next, null_input && i == 0);
         }
         if (pid < 0) {
             perror("fork");
@@ -186,7 +186,7 @@ int run_batch(char *line, int *previous_fd, StageText scratch[]);
 
 // Runs one batch item (one pipeline): parse, check, expand, then run it
 int run_item(StageText stage_text[], int count, int *previous_fd,
-             bool background, const char *command)
+             bool background, char *command)
 {
     Stage *stages = calloc(count, sizeof(Stage));
     if (stages == NULL) {
@@ -195,7 +195,7 @@ int run_item(StageText stage_text[], int count, int *previous_fd,
     }
     int status = 0;
     for (int i = 0; i < count; i++) {
-        if (!parse_stage(stage_text[i], &stages[i], count == 1)) {
+        if (!parse_command(stage_text[i], &stages[i], count == 1)) {
             status = 2;
             break;
         }
@@ -225,7 +225,7 @@ int run_item(StageText stage_text[], int count, int *previous_fd,
             stages[0].kind != SUBSHELL) {
             status = run_parent_builtin(&stages[0], previous_fd);  // cd / exit / jobs on their own run in the shell itself
         } else {
-            status = launch_pipeline(stages, count, *previous_fd, background, command);
+            status = launch_program(stages, count, *previous_fd, background, command);
         }
     }
     for (int i = 0; i < count; i++) {
@@ -300,7 +300,8 @@ int run_batch(char *line, int *previous_fd, StageText stages[])
             return 2;
         }
         *p = '\0';
-        stages[count++] = current;  // end of a stage
+        stages[count] = current;  // end of a stage
+        count++;
         if (separator != '|') {
             // an empty item (like ;;) is skipped and keeps the last status
             bool empty = count == 1 && current.after_group == NULL &&
@@ -310,7 +311,7 @@ int run_batch(char *line, int *previous_fd, StageText stages[])
                 return 2;
             }
             if (!empty) {
-                const char *label = NULL;
+                char *label = NULL;
                 if (previous_fd != NULL) {
                     original[p - line] = '\0';
                     label = &original[item_start - line];

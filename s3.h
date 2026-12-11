@@ -37,7 +37,7 @@ typedef struct {
 
 // One < > or >> redirect
 typedef struct {
-    const char *path;
+    char *path;
     int stream;  // 0 = stdin, 1 = stdout
     int flags;  // flags for open()
 } Redirection;
@@ -56,13 +56,13 @@ bool read_command_line(char line[]);
 void construct_shell_prompt(void);
 int open_current_directory(void);
 int run_cd(char *args[], int argsc, int *previous_fd);
-bool parse_stage(StageText input, Stage *stage, bool standalone);
+bool parse_command(StageText input, Stage *stage, bool standalone);
 bool expand_stage_arguments(Stage *stage);
 void free_stage_matches(Stage *stage);
 bool connect_stream(int fd, int stream);
 int run_parent_builtin(Stage *stage, int *previous_fd);
 bool init_shell_executable(void);
-bool restore_history(const char *argument, int *previous_fd);
-void execute_child(Stage *stage, int previous_fd);  // never returns
+bool restore_history(char *argument, int *previous_fd);
+void child_with_redirection(Stage *stage, int previous_fd);  // never returns
 
 #endif

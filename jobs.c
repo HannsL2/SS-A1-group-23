@@ -58,7 +58,7 @@ int disposition(int sig, void (*action)(int))
 // Same, for all the keyboard/terminal signals (Ctrl-C, Ctrl-Z, ...)
 int set_terminal_signals(void (*action)(int))
 {
-    const int signals[] = {SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU};
+    int signals[] = {SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU};
     for (int i = 0; i < 5; i++) {  // 5 signals in the list above
         if (disposition(signals[i], action) < 0) {
             perror("s3: sigaction");
@@ -80,7 +80,7 @@ void remember_hangup(int sig)
 }
 
 // Running if anything's running, stopped if anything's stopped, else done
-State job_state(const Job *job)
+State job_state(Job *job)
 {
     State state = DONE;
     for (int i = 0; i < job->count; i++) {
@@ -135,7 +135,7 @@ void collect_changes(void)
 }
 
 // Removes finished jobs from the list
-void jobs_reap(void)
+void reap(void)
 {
     collect_changes();
     Job *prev = NULL;
@@ -158,7 +158,7 @@ void jobs_reap(void)
 }
 
 // Sends a signal to every process in a job
-void signal_job(const Job *job, int sig)
+void signal_job(Job *job, int sig)
 {
     if (job->pgid > 0) {
         kill(-job->pgid, sig);  // negative pid = whole group
@@ -180,7 +180,7 @@ void allow_cleanup(int polls)
     pause.tv_nsec = 10000000;  // 10 ms
     for (int i = 0; active != NULL && i < polls; i++) {
         nanosleep(&pause, NULL);
-        jobs_reap();
+        reap();
     }
 }
 
@@ -192,7 +192,7 @@ void shutdown_jobs(void)
     if (!owns_children) {
         return;
     }
-    jobs_reap();
+    reap();
     for (Job *job = active; job != NULL; job = job->next) {
         signal_job(job, SIGHUP);
         signal_job(job, SIGCONT);
@@ -314,20 +314,20 @@ int claim_controlling_terminal(void)
 int jobs_init(int allow_terminal, int nested)
 {
     nested_shell = nested;
-    sigset_t child;
-    sigemptyset(&child);
-    sigaddset(&child, SIGCHLD);
+    sigset_t blocked;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGCHLD);
     // nested shell: catch SIGHUP and handle it in the wait loop,
     // so the hangup gets passed on to its own kids
     if (nested) {
-        sigaddset(&child, SIGHUP);
+        sigaddset(&blocked, SIGHUP);
         if (disposition(SIGHUP, remember_hangup) < 0) {
             perror("s3: SIGHUP");
             return -1;
         }
     }
     if (disposition(SIGCHLD, wake_on_child) < 0 ||
-        sigprocmask(SIG_BLOCK, &child, &wake_mask) < 0) {
+        sigprocmask(SIG_BLOCK, &blocked, &wake_mask) < 0) {
         perror("s3: SIGCHLD");
         return -1;
     }
@@ -388,7 +388,7 @@ int jobs_wait_for_input(void)
         if (active == NULL) {
             return 0;
         }
-        jobs_reap();
+        reap();
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(STDIN_FILENO, &readable);
@@ -404,7 +404,7 @@ int jobs_wait_for_input(void)
 }
 
 // New job entry, with the command text trimmed for the jobs list
-Job *jobs_new(const char *command, int capacity)
+Job *jobs_new(char *command, int capacity)
 {
     Job *job = calloc(1, sizeof(Job) + capacity * sizeof(Member));
     if (job == NULL) {
@@ -454,9 +454,9 @@ void jobs_abort(Job *job, pid_t pgid)
 }
 
 // Prints one line, e.g. [1] Stopped sleep 60 | cat
-void list_job(FILE *out, const Job *job)
+void list_job(FILE *out, Job *job)
 {
-    const char *state = "Running";
+    char *state = "Running";
     if (job_state(job) == STOPPED) {
         state = "Stopped";
     }
@@ -479,7 +479,7 @@ int resume_job(Job *job)
 }
 
 // Is any part of the job stopped?
-bool has_stopped_members(const Job *job)
+bool has_stopped_members(Job *job)
 {
     for (int i = 0; i < job->count; i++) {
         if (job->members[i].state == STOPPED) {
@@ -527,33 +527,45 @@ int foreground(Job *job, int *gate_write)
     bool has_shell_modes = false;
     bool has_terminal = false;
     bool keep_terminal_changes = false;
+    bool ok = true;  // goes false if any step below fails
+
+    // give the job the terminal
     if (tty >= 0) {
         has_shell_modes = terminal_modes(&shell_modes, true) == 0;
         if (!has_shell_modes || give_terminal(job->pgid) < 0) {
-            goto reclaim;
-        }
-        has_terminal = true;
-        if (job->has_modes && terminal_modes(&job->modes, false) < 0) {
-            goto reclaim;
+            ok = false;
+        } else {
+            has_terminal = true;
+            if (job->has_modes && terminal_modes(&job->modes, false) < 0) {
+                ok = false;
+            }
         }
     }
-    if (gate_write == NULL) {
-        // fg: wake it up once. If it stops again after that, report it
-        collect_changes();
-        if (has_stopped_members(job) && resume_job(job) < 0 && errno != ESRCH) {
-            goto reclaim;
-        }
-    } else if (*gate_write >= 0) {  // new job: open the gate so the kids can start
-        close(*gate_write);
-        *gate_write = -1;
-    }
-    status = wait_foreground(job);  // blocks till it's done or stopped
-    // keep tty changes from a command that finished normally (e.g. stty -echo),
-    // unless fg had put saved job settings in
-    keep_terminal_changes = has_terminal && !job->has_modes && job_state(job) == DONE &&
-                            WIFEXITED(job->members[job->count - 1].status);
 
-reclaim:  // take the terminal back
+    // get the job going
+    if (ok) {
+        if (gate_write == NULL) {
+            // fg: wake it up once. If it stops again after that, report it
+            collect_changes();
+            if (has_stopped_members(job) && resume_job(job) < 0 && errno != ESRCH) {
+                ok = false;
+            }
+        } else if (*gate_write >= 0) {  // new job: open the gate so the kids can start
+            close(*gate_write);
+            *gate_write = -1;
+        }
+    }
+
+    // wait for it
+    if (ok) {
+        status = wait_foreground(job);  // blocks till it's done or stopped
+        // keep tty changes from a command that finished normally (e.g. stty -echo),
+        // unless fg had put saved job settings in
+        keep_terminal_changes = has_terminal && !job->has_modes && job_state(job) == DONE &&
+                                WIFEXITED(job->members[job->count - 1].status);
+    }
+
+    // take the terminal back
     if (has_terminal) {
         give_terminal(shell_group);
         if (job_state(job) == STOPPED) {
@@ -576,7 +588,7 @@ reclaim:  // take the terminal back
         }
         list_job(stderr, job);
     }
-    jobs_reap();
+    reap();
     return status;
 }
 
@@ -641,7 +653,7 @@ Job *select_job(int argc, char **argv, bool background)
 int jobs_builtin(int argc, char **argv)
 {
     if (owns_children) {
-        jobs_reap();
+        reap();
     }
     if (strcmp(argv[0], "jobs") == 0) {
         if (argc != 1) {

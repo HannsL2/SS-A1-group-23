@@ -53,7 +53,7 @@ int run_cd(char *args[], int argsc, int *previous_fd)
         fputs("cd: too many arguments\n", stderr);
         return 1;
     }
-    const char *target = args[ARG_1];
+    char *target = args[ARG_1];
     bool use_previous = target != NULL && strcmp(target, "-") == 0;
     if (target == NULL) {
         target = getenv("HOME");  // plain cd goes home
@@ -134,7 +134,8 @@ bool read_command_line(char line[])
             break;
         }
         if (length < MAX_LINE - 1) {
-            line[length++] = byte;
+            line[length] = byte;
+            length++;
         } else {
             too_long = true;  // keep reading to the newline, then throw it all away
         }
@@ -189,7 +190,7 @@ bool unquote_word(char *text, char *pattern)
     char *out = text;
     char quote = '\0';
     bool active = false;
-    for (const char *p = text; *p != '\0'; p++) {
+    for (char *p = text; *p != '\0'; p++) {
         char c = *p;
         if (quote == '\0' && (c == '\'' || c == '"')) {
             quote = c;
@@ -249,7 +250,7 @@ bool add_redirection(Stage *stage, WordKind kind, char *filename)
 }
 
 // Splits one stage into args and redirects. Doesn't run anything yet
-bool parse_stage(StageText input, Stage *stage, bool standalone)
+bool parse_command(StageText input, Stage *stage, bool standalone)
 {
     bool group = input.after_group != NULL;
     char *cursor = input.text;
@@ -258,7 +259,8 @@ bool parse_stage(StageText input, Stage *stage, bool standalone)
     }
     if (group) {
         stage->kind = SUBSHELL;
-        stage->args[stage->argsc++] = input.text;  // args[0] holds the group body
+        stage->args[stage->argsc] = input.text;  // args[0] holds the group body
+        stage->argsc++;
     }
 
     int tokens = 0;
@@ -271,7 +273,7 @@ bool parse_stage(StageText input, Stage *stage, bool standalone)
             return false;
         }
         if (kind == ARGUMENT && (*end == '<' || *end == '>') &&
-            word + strspn(word, "0123456789") == end) {
+            word + strspn(word, "0123456789") == end) {  // word is all digits, like 2 in 2>file
             fputs("s3: syntax error: numbered redirection is unsupported\n", stderr);
             return false;
         }
@@ -296,7 +298,8 @@ bool parse_stage(StageText input, Stage *stage, bool standalone)
             fputs("s3: expected a file redirection or a separator after ')'\n", stderr);
             return false;
         } else {
-            stage->args[stage->argsc++] = word;
+            stage->args[stage->argsc] = word;
+            stage->argsc++;
         }
         kind = next;
     }
@@ -343,7 +346,8 @@ bool append_arguments(Stage *stage, char *values[], int count)
         return false;
     }
     for (int i = 0; i < count; i++) {
-        stage->args[stage->argsc++] = values[i];
+        stage->args[stage->argsc] = values[i];
+        stage->argsc++;
     }
     return true;
 }
@@ -393,7 +397,7 @@ bool expand_stage_arguments(Stage *stage)
         }
     }
     stage->args[stage->argsc] = NULL;
-    const char *name = stage->args[0];
+    char *name = stage->args[0];
     if (strcmp(name, "cd") == 0) {
         stage->kind = BUILTIN_CD;
     } else if (strcmp(name, "exit") == 0) {
@@ -440,7 +444,7 @@ void interrupt_redirection(int sig)
     }
 }
 
-int open_for_interactive_builtin(const Redirection *redirection)
+int open_for_interactive_builtin(Redirection *redirection)
 {
     // open() uses the lowest free fd, so grab that slot first. Then if Ctrl-C
     // lands right as open() finishes, we still know which fd to close
@@ -465,7 +469,7 @@ int open_for_interactive_builtin(const Redirection *redirection)
 }
 
 // Opens one redirect file and puts it on stdin/stdout
-bool apply_redirection(const Redirection *redirection, bool interruptible)
+bool apply_redirection(Redirection *redirection, bool interruptible)
 {
     int fd;
     if (interruptible) {
@@ -502,7 +506,7 @@ int run_parent_builtin(Stage *stage, int *previous_fd)
     int backups[2];
     int saved = 0;
     for (int i = 0; i < stage->redirection_count; i++) {
-        const Redirection *redirection = &stage->redirections[i];
+        Redirection *redirection = &stage->redirections[i];
         // back up the old stream so we can put it back (kept off fds 0-2)
         int backup = fcntl(redirection->stream, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
         if (backup < 0 && errno != EBADF) {
@@ -515,7 +519,8 @@ int run_parent_builtin(Stage *stage, int *previous_fd)
             }
             break;
         }
-        backups[saved++] = backup;
+        backups[saved] = backup;
+        saved++;
     }
     int status = 1;
     bool ready = saved == stage->redirection_count;
@@ -616,7 +621,7 @@ void exec_subshell(char *body, int previous_fd)
 }
 
 // Subshell start-up: take over the cd - fd passed in by the parent
-bool restore_history(const char *argument, int *previous_fd)
+bool restore_history(char *argument, int *previous_fd)
 {
     if (strcmp(argument, "-1") == 0) {  // parent had no history
         *previous_fd = -1;
@@ -651,7 +656,7 @@ bool restore_history(const char *argument, int *previous_fd)
 }
 
 // Child side of a stage: apply the redirects, then run the command
-void execute_child(Stage *stage, int previous_fd)
+void child_with_redirection(Stage *stage, int previous_fd)
 {
     // a file redirect wins over the pipe for that stream
     for (int i = 0; i < stage->redirection_count; i++) {

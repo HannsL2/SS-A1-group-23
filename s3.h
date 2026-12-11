@@ -1,6 +1,10 @@
 #ifndef _S3_H_
 #define _S3_H_
 
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 ///See reference for what these libraries provide
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +12,8 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <stdbool.h>
+#include <errno.h>
+#include <signal.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -15,7 +21,6 @@
 ///Constants for array sizes, defined for clarity and code readability
 #define MAX_LINE 1024
 #define MAX_ARGS 128
-#define MAX_PROMPT_LEN 256
 
 ///Enum for readable argument indices (use where required)
 enum ArgIndex
@@ -26,28 +31,37 @@ enum ArgIndex
     ARG_3,
 };
 
-///With inline functions, the compiler replaces the function call 
-///with the actual function code;
-///inline improves speed and readability; meant for short functions (a few lines).
-///the static here avoids linker errors from multiple definitions (needed with inline).
-static inline void reap()
-{
-    wait(NULL);
-}
+typedef struct {
+    char *text;
+    char *after_group;  // NULL for an ordinary command, otherwise the text following ')'.
+} StageText;
 
-///Shell I/O and related functions (add more as appropriate)
-void read_command_line(char line[]);
-void construct_shell_prompt(char shell_prompt[]);
-void parse_command(char line[], char *args[], int *argsc);
+typedef struct {
+    const char *path;
+    int stream;
+    int flags;
+} Redirection;
 
-///Child functions (add more as appropriate)
-void child(char *args[], int argsc);
+typedef struct {
+    char *args[MAX_ARGS];
+    int argsc;
+    struct GlobMatches *matches;  // Owns glob results referenced by args.
+    enum { EXTERNAL_COMMAND, BUILTIN_CD, BUILTIN_EXIT, BUILTIN_JOB, SUBSHELL } kind;
+    Redirection redirections[2];  // One per stream, in source order.
+    size_t redirection_count;
+} Stage;
 
-///Program launching functions (add more as appropriate)
-void launch_program(char *args[], int argsc);
-void launch_program_with_redirection(char *args[], int argsc);
-bool command_with_redirection(char line[]);
-int find_redirection_operator(char *args[], int argsc);
-void child_with_output_redirected(char *args[], int argsc, int op_index);
-void child_with_input_redirected(char *args[], int argsc, int op_index);
+bool read_command_line(char line[]);
+void construct_shell_prompt(void);
+int open_current_directory(void);
+int run_cd(char *args[], int argsc, int *previous_fd);
+bool parse_stage(StageText input, Stage *stage, bool standalone);
+bool expand_stage_arguments(Stage *stage);
+void free_stage_matches(Stage *stage);
+bool connect_stream(int fd, int stream);
+int run_parent_builtin(Stage *stage, int *previous_fd);
+bool init_shell_executable(void);
+bool restore_history(const char *argument, int *previous_fd);
+_Noreturn void execute_child(Stage *stage, int previous_fd);
+
 #endif

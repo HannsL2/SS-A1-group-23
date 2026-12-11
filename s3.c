@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #define _XOPEN_SOURCE 700
 #include "s3.h"
 #include "jobs.h"
@@ -27,6 +30,8 @@ int open_current_directory(void)
 {
 #ifdef O_SEARCH
     int fd = open(".", O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+#elif defined(O_PATH)
+    int fd = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
 #else
     int fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 #endif

@@ -38,6 +38,7 @@ static Job *active;
 static unsigned long next_id = 1;
 static int tty = -1;
 static pid_t shell_group;
+static pid_t previous_terminal_group = -1;
 static bool nested_shell;
 static bool owns_children = true;
 static volatile sig_atomic_t hangup;
@@ -164,6 +165,8 @@ static void allow_cleanup(int polls)
     }
 }
 
+static int give_terminal(pid_t group);
+
 static void shutdown_jobs(void)
 {
     if (!owns_children) {
@@ -201,6 +204,9 @@ static void shutdown_jobs(void)
         Job *job = active;
         active = job->next;
         jobs_abort(job, job->pgid);
+    }
+    if (previous_terminal_group > 0 && tcgetpgrp(tty) == shell_group) {
+        give_terminal(previous_terminal_group);
     }
 }
 
@@ -268,7 +274,11 @@ static int claim_controlling_terminal(void)
         perror("s3: shell setpgid");
         return -1;
     }
-    return give_terminal(shell_group);
+    int result = give_terminal(shell_group);
+    if (result == 0 && owner != shell_group) {
+        previous_terminal_group = owner;
+    }
+    return result;
 }
 
 int jobs_init(int allow_terminal, int nested)

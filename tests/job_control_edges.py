@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Controlling-terminal edge cases, called by task8_jobs_pty.py."""
+"""Controlling-terminal edge cases, called by test_job_control_pty.py."""
 
 import os
 from pathlib import Path

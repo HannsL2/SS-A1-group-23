@@ -1,6 +1,6 @@
 """Black-box job-control checks without a controlling terminal.
 
-Run with python3 -B tests/task8_jobs_commands.py ./s3. The PTY companion covers
+Run with python3 -B tests/test_job_control_commands.py ./s3. The PTY companion covers
 terminal ownership and terminal-generated signals.
 """
 

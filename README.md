@@ -1,20 +1,24 @@
 # s3 — Software Systems Assignment 1
 
-Group 23’s A1 shell implements Tasks 1–7, combined input/output redirection, pathname globbing and job control. The five build files are from tested commit `eacc467`, merged into `main` at `cc08a5f`. They build on study reference `26f76f15`. [Tested source](https://github.com/Kage347/SS-A1-group-23-submission/tree/eacc467c0c0cf0baf5e14ea1f68d26368c9c8c5f) · [Earlier reference](https://github.com/Kage347/SS-A1-group-23/tree/26f76f15cf9e22ac2b7b76342394e7f738c21fc3)
+Group 23’s A1 shell implements Sections 1–7 and three Section 8 extensions. The [A1 archive](submission/02730851_CID2.zip) contains the five build files and the [submission PDF](README.pdf). `CID2` reserves the place for the second student’s CID.
 
-Build with `gcc *.c -o s3`. Run `./s3` for an interactive session or `./s3 -c 'command'` for a single command line. The same five source files passed all 16 documented suites on macOS 26.1 and GitHub-hosted Ubuntu 24.04, including eight job-control scenarios in a controlling terminal. [Ubuntu verification](https://github.com/Kage347/SS-A1-group-23-submission/actions/runs/48779237323) · [A1 feature and contribution summary](README.pdf)
+[Build and run](#build-and-run) · [Feature table](#assignment-index) · [Verification results and all 16 test commands](#verify) · [Contributions and sources](#contributions-and-sources)
 
-The A1 archive contains the five source files and the top-level PDF. `CID2` reserves the place for the second student’s CID. [A1 baseline ZIP](submission/02730851_CID2.zip)
+## Build and run
 
-## What the stretch tests showed
+Run the lecturer’s build from the repository root on macOS or Linux.
 
-- **Job control.** Ctrl-Z stopped both pipeline members. After `bg`, the pipeline resumed work while the shell accepted `echo ready`. After `fg` and Ctrl-C, the shell reaped both children and accepted `echo alive`. [Terminal tests](tests/task8_jobs_pty.py)
-- **Filename expansion.** The names `two words.txt` and `alpha;1.txt` each reached the program as one argument through a pipeline. [Globbing tests](tests/task8_globbing.py)
-- **Combined redirection.** With `saved` containing `KEEP` and `missing` absent, `touch ran < missing > saved` preserved the file. Reversing the two redirections truncated it. Neither command created `ran`. [Redirection tests](tests/task8_redirection.py)
+```sh
+gcc *.c -o s3
+```
 
-## Contributions and sources
+For the strict C11 build, run the following command in the same directory.
 
-The [submission PDF](README.pdf) records the contribution accounts that Ahsan and Hanns still need to confirm. The [assignment brief](https://sarimbaig01.github.io/elec50014/Docs/Assignment1.html), [original shell implementation](https://github.com/HannsL2/SS-A1-group-23/commit/5caf45f4db22727152ff443a6cd8f7b3d04ed9e6) and [Task 3 acceptance checks](docs/task-3-checks.md) document the starting point.
+```sh
+cc -std=c11 -Wall -Wextra -Wpedantic -Werror s3main.c s3.c jobs.c -o s3
+```
+
+Start `./s3` for an interactive session, or try a single command line with `./s3 -c 'echo hello'`.
 
 ## Assignment index
 
@@ -29,18 +33,25 @@ Each linked script runs from the checkout with `python3 -B tests/<script>.py ./s
 | 5 · Batches | Left-to-right items with a wait for every pipeline stage | [Batch checks](tests/task5_batches.py) |
 | 6 · Subshells | A group can change directory or exit locally | [Subshell checks](tests/task6_subshells.py) |
 | 7 · Nested subshells | Each enclosing shell resumes at its own closing parenthesis | [Nested-group checks](tests/task7_nested.py) |
-| 8 · Combined redirection | Input and output on one stage, in either order | [Redirection checks](tests/task8_redirection.py) |
-| 8 · Filename globbing | Quote-aware `*` and `?` preserve argument boundaries | [Globbing checks](tests/task8_globbing.py) |
-| 8 · Job control | Foreground and background pipelines, `jobs`, `fg` and `bg` | [Controlling-terminal checks](tests/task8_jobs_pty.py) |
+| 8a · Combined input/output redirection | Input and output on one stage, in either order | [Redirection checks](tests/test_combined_redirection.py) |
+| 8b · Filename globbing | Quote-aware `*` and `?` preserve argument boundaries | [Globbing checks](tests/test_filename_globbing.py) |
+| 8c · Foreground/background job control | Foreground and background pipelines, `jobs`, `fg` and `bg` | [Job commands](tests/test_job_control_commands.py), [controlling terminal](tests/test_job_control_pty.py), [partially stopped pipelines](tests/test_job_control_partial_stop.py) |
+
+## What the stretch tests showed
+
+- **Job control.** Ctrl-Z stopped both pipeline members. After `bg`, the pipeline resumed work while the shell accepted `echo ready`. After `fg` and Ctrl-C, the shell reaped both children and accepted `echo alive`. [Terminal tests](tests/test_job_control_pty.py)
+- **Filename expansion.** The names `two words.txt` and `alpha;1.txt` each reached the program as one argument through a pipeline. [Globbing tests](tests/test_filename_globbing.py)
+- **Combined redirection.** With `saved` containing `KEEP` and `missing` absent, `touch ran < missing > saved` preserved the file. Reversing the two redirections truncated it. Neither command created `ran`. [Redirection tests](tests/test_combined_redirection.py)
+
+## Contributions and sources
+
+Sarim Baig supplied the [assignment brief](https://sarimbaig01.github.io/elec50014/Docs/Assignment1.html), scaffold and examples. Hanns Lim implemented the [original foreground commands and file redirection](https://github.com/HannsL2/SS-A1-group-23/commit/5caf45f4db22727152ff443a6cd8f7b3d04ed9e6). Ahsan Chaudhary specified the [Task 3 directory-history and redirection checks](docs/task-3-checks.md). The [submission PDF](README.pdf) records the contribution accounts for Ahsan and Hanns to confirm.
+
+The [group handoff](https://github.com/HannsL2/SS-A1-group-23/commit/dc6c059a15473af1a739a4ee951461ef0583183d) imported source from private submission revision `eacc467`, merged there at `cc08a5f`. It builds on study revision `26f76f15`, whose README credits AI with writing the later core implementations, extensions and final corrections in that revision. The current build files are [s3main.c](s3main.c), [s3.c](s3.c), [s3.h](s3.h), [jobs.c](jobs.c) and [jobs.h](jobs.h).
 
 ## Try job control in a terminal
 
-From the checkout on macOS or Linux, the lecturer’s build command is `gcc *.c -o s3`. For the strict C11 build and an interactive session, run the following commands.
-
-```sh
-cc -std=c11 -Wall -Wextra -Wpedantic -Werror s3main.c s3.c jobs.c -o s3
-./s3
-```
+Start `./s3` in a terminal after building.
 
 1. Type `sleep 60 | cat` and press Enter. Press **Ctrl-Z**. The prompt returns, and `jobs` shows one stopped pipeline. The number in brackets is its job ID.
 2. Type `bg %1`, then `echo ready`. The shell prints `ready` while the pipeline runs. You can also start a new background job directly with `sleep 10 & echo next`.
@@ -129,17 +140,21 @@ For `yes | (cat) | head -n 1; echo after`, the outer shell starts three stages. 
 
 ## Verify
 
+On macOS 26.1, the [packaged A1 revision `2d56a99`](https://github.com/HannsL2/SS-A1-group-23/commit/2d56a99ffb73cd10a677fbb82ec723fa94d3b566) passed the lecturer and strict C11 builds. The lecturer build passed the smoke suite, and the strict build passed all 16 suites below.
+
+The earlier Ubuntu 24.04 result comes from private submission revision `ed3bff7` (GitHub Actions run `48779237323`). Its packaged source passed the lecturer build and smoke suite, then the strict build and all 16 suites. The group subsequently [updated `s3.c` and `jobs.c`](https://github.com/HannsL2/SS-A1-group-23/commit/1f0528f4a0fd6859e2f5fefb17236d1ed62416ce).
+
 Use Python 3 and an ordinary user account for the permissions suite. The tests create temporary fixtures. The job-control terminal suite starts its own controlling PTY and sends the terminal’s stop and interrupt characters. The 13 Task 1–2 checks reconstruct the original audit. The Task 5 lecturer example needs `tac` or `gtac` on `PATH`.
 
 ```sh
 python3 -B tests/final_input.py ./s3
 python3 -B tests/final_builtin_interrupt.py ./s3
 python3 -B tests/final_smoke.py ./s3
-python3 -B tests/task8_jobs_pty.py ./s3
-python3 -B tests/task8_partial_stop.py ./s3
-python3 -B tests/task8_jobs_commands.py ./s3
-python3 -B tests/task8_globbing.py ./s3
-python3 -B tests/task8_redirection.py ./s3
+python3 -B tests/test_job_control_pty.py ./s3
+python3 -B tests/test_job_control_partial_stop.py ./s3
+python3 -B tests/test_job_control_commands.py ./s3
+python3 -B tests/test_filename_globbing.py ./s3
+python3 -B tests/test_combined_redirection.py ./s3
 python3 -B tests/task7_nested.py ./s3
 python3 -B tests/task6_subshells.py ./s3
 python3 -B tests/task5_batches.py ./s3

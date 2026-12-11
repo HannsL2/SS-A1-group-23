@@ -9,7 +9,7 @@ import tempfile
 
 from task4_pipes import check, equal
 from task6_subshells import Suite
-from task8_jobs_pty import Session
+from test_job_control_pty import Session
 
 
 UNSORTED = b"pear\nApple\nbanana\nApple\nZebra\n"

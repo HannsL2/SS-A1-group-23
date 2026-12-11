@@ -1,4 +1,4 @@
-"""Real controlling-terminal checks. Run: python3 tests/task8_jobs_pty.py ./s3."""
+"""Real controlling-terminal checks. Run: python3 tests/test_job_control_pty.py ./s3."""
 import argparse
 from contextlib import contextmanager
 import ctypes

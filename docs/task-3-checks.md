@@ -1,10 +1,10 @@
 # Task 3 acceptance checks
 
-The published C sources at [5caf45f](https://github.com/HannsL2/SS-A1-group-23/commit/5caf45f4db22727152ff443a6cd8f7b3d04ed9e6) implement external commands, `exit` and single-stream redirection. This branch records the starting results for the paired shell assignment. Ahsan specified the directory-history and redirection scenarios. See the [original verification credits](https://github.com/Kage347/SS-A1-group-23/blob/26f76f15cf9e22ac2b7b76342394e7f738c21fc3/docs/task-3-checks.md#L3) and the [contribution summary](../README.pdf).
+The published C sources at [5caf45f](https://github.com/HannsL2/SS-A1-group-23/commit/5caf45f4db22727152ff443a6cd8f7b3d04ed9e6) implement external commands, `exit` and single-stream redirection. These checks record the starting results for the paired shell assignment. Ahsan specified the directory-history and redirection scenarios. AI assistance was used to run the checks and document the observations. See the [contribution summary](../README.pdf).
 
 ## Reproduce in a terminal
 
-From the repository root, build into a temporary directory. The physical path avoids the `/tmp` symlink on macOS. Only the test shell gets the temporary home directory.
+From the root of a checkout of `5caf45f`, build into a temporary directory. The physical path avoids the `/tmp` symlink on macOS. Only the test shell gets the temporary home directory.
 
 ```sh
 trial=$(mktemp -d /tmp/s3-cd.XXXXXX)

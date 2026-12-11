@@ -21,7 +21,6 @@ This is Group 23's shell, `s3`, for Software Systems Assignment 1. It covers all
 | [s3main.c](s3main.c) | Main loop, batch parser and pipeline launcher |
 | [s3.c](s3.c) / [s3.h](s3.h) | Commands, redirection, `cd`, subshells and globbing |
 | [jobs.c](jobs.c) / [jobs.h](jobs.h) | Job table, process groups and terminal handoff |
-| [README.pdf](README.pdf) | Submission PDF |
 
 ## 2. Build and run
 
@@ -43,18 +42,18 @@ Run `./s3` for an interactive prompt, or `./s3 -c 'echo hello'` to run one comma
 
 ### 3.1 Features
 
-| Section | What it does | Status |
-|---|---|---|
-| 1 · Basic commands | Runs programs with arguments, and `exit` | Done |
-| 2 · Redirection | `<`, `>` and `>>` | Done |
-| 3 · Directory changes | `cd`, `cd -`, current directory in the prompt | Done |
-| 4 · Pipes | Stages run at the same time, EOF passes through | Done |
-| 5 · Batches | `;` items run left to right, waiting for every stage | Done |
-| 6 · Subshells | `( )` groups can `cd` or `exit` without affecting the parent | Done |
-| 7 · Nested subshells | Each shell carries on after its own `)` | Done |
-| 8a · Combined redirection | Input and output on one stage, in either order | Done (stretch) |
-| 8b · Filename globbing | `*` and `?`, aware of quotes | Done (stretch) |
-| 8c · Job control | Background jobs, `jobs`, `fg` and `bg` | Done (stretch) |
+| Section | What it does |
+|---|---|
+| 1 · Basic commands | Runs programs with arguments, and `exit` |
+| 2 · Redirection | `<`, `>` and `>>` |
+| 3 · Directory changes | `cd`, `cd -`, current directory in the prompt |
+| 4 · Pipes | Stages run at the same time, EOF passes through |
+| 5 · Batches | `;` items run left to right, waiting for every stage |
+| 6 · Subshells | `( )` groups can `cd` or `exit` without affecting the parent |
+| 7 · Nested subshells | Each shell carries on after its own `)` |
+| 8a · Combined redirection (stretch) | Input and output on one stage, in either order |
+| 8b · Filename globbing (stretch) | `*` and `?`, aware of quotes |
+| 8c · Job control (stretch) | Background jobs, `jobs`, `fg` and `bg` |
 
 To try the lecturer's original examples, save [phrases.txt](https://raw.githubusercontent.com/sarimbaig01/elec50014/main/txt/phrases.txt) as `txt/phrases.txt`.
 

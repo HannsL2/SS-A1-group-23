@@ -13,7 +13,7 @@ void jobs_child_signals(void);
 int jobs_wait_for_input(void);
 void jobs_reap(void);
 
-Job *jobs_new(const char *command, size_t capacity);
+Job *jobs_new(const char *command, int capacity);
 void jobs_add_child(Job *job, pid_t pid, int subshell);
 int jobs_start(Job *job, pid_t pgid, int background, int *gate_write);
 void jobs_abort(Job *job, pid_t pgid);

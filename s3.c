@@ -13,9 +13,10 @@
 #include <mach-o/dyld.h>
 #endif
 
+// Prints the prompt, e.g. [/home/me s3]$
 void construct_shell_prompt(void)
 {
-    // On macOS, getcwd allocates enough space for the full physical path.
+    // getcwd(NULL, 0) mallocs a big enough buffer for us
     char *cwd = getcwd(NULL, 0);
     if (cwd != NULL) {
         printf("[%s s3]$ ", cwd);
@@ -26,6 +27,7 @@ void construct_shell_prompt(void)
     fflush(stdout);
 }
 
+// Opens the current folder as an fd. This is how we remember the dir for cd -
 int open_current_directory(void)
 {
 #ifdef O_SEARCH
@@ -35,7 +37,7 @@ int open_current_directory(void)
 #else
     int fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 #endif
-    // A pipeline may replace any standard stream, even one closed at startup.
+    // keep it off fds 0-2, a pipe or redirect might need those later
     if (fd >= 0 && fd <= STDERR_FILENO) {
         int history_fd = fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
         close(fd);
@@ -44,6 +46,7 @@ int open_current_directory(void)
     return fd;
 }
 
+// cd, cd <dir> and cd -
 int run_cd(char *args[], int argsc, int *previous_fd)
 {
     if (argsc > 2) {
@@ -53,7 +56,7 @@ int run_cd(char *args[], int argsc, int *previous_fd)
     const char *target = args[ARG_1];
     bool use_previous = target != NULL && strcmp(target, "-") == 0;
     if (target == NULL) {
-        target = getenv("HOME");
+        target = getenv("HOME");  // plain cd goes home
         if (target == NULL || target[0] == '\0') {
             fputs("cd: HOME is unset or empty\n", stderr);
             return 1;
@@ -63,8 +66,13 @@ int run_cd(char *args[], int argsc, int *previous_fd)
         return 1;
     }
 
-    int departing_fd = open_current_directory();
-    int result = use_previous ? fchdir(*previous_fd) : chdir(target);
+    int departing_fd = open_current_directory();  // remember where we're leaving from
+    int result;
+    if (use_previous) {
+        result = fchdir(*previous_fd);  // cd -
+    } else {
+        result = chdir(target);
+    }
     if (result == -1) {
         perror("cd");
         if (departing_fd >= 0) {
@@ -73,7 +81,7 @@ int run_cd(char *args[], int argsc, int *previous_fd)
         return 1;
     }
 
-    // If opening the directory we left failed, -1 clears the older history.
+    // swap in the new previous dir (-1 if it couldn't be opened)
     if (*previous_fd >= 0) {
         close(*previous_fd);
     }
@@ -81,22 +89,27 @@ int run_cd(char *args[], int argsc, int *previous_fd)
     return 0;
 }
 
+// Reads one line from stdin, a byte at a time.
+// Returns false if the line was too long
 bool read_command_line(char line[])
 {
     construct_shell_prompt();
-    size_t length = 0;
+    int length = 0;
     bool too_long = false;
-    // Leave the next foreground program's input unread, even on a pipe.
-    for (;;) {
+    // one byte at a time so we never eat input meant for the next program
+    while (1) {
         if (jobs_wait_for_input() < 0) {
             perror("s3: wait for input");
             exit(1);
         }
         char byte;
-        ssize_t count = read(STDIN_FILENO, &byte, 1);
+        int count = read(STDIN_FILENO, &byte, 1);
         if (count < 0 && errno == EIO) {
-            // A blocked Linux PTY read can report EIO when its master closes.
-            struct pollfd input = {.fd = STDIN_FILENO};
+            // on Linux a closed terminal can give EIO, treat that as EOF
+            struct pollfd input;
+            input.fd = STDIN_FILENO;
+            input.events = 0;
+            input.revents = 0;
             int ready = poll(&input, 1, 0);
             if (ready < 0 && errno == EINTR) {
                 continue;
@@ -115,7 +128,7 @@ bool read_command_line(char line[])
             exit(1);
         }
         if (count == 0 && length == 0) {
-            exit(0);
+            exit(0);  // Ctrl-D on an empty line
         }
         if (count == 0 || byte == '\n') {
             break;
@@ -123,7 +136,7 @@ bool read_command_line(char line[])
         if (length < MAX_LINE - 1) {
             line[length++] = byte;
         } else {
-            too_long = true;  // Drain through newline or EOF before dispatching anything.
+            too_long = true;  // keep reading to the newline, then throw it all away
         }
     }
     if (too_long) {
@@ -134,10 +147,10 @@ bool read_command_line(char line[])
     return true;
 }
 
-typedef enum { ARGUMENT, INPUT_FILE, OUTPUT_FILE, APPEND_FILE } WordKind;
+typedef enum { ARGUMENT, INPUT_FILE, OUTPUT_FILE, APPEND_FILE } WordKind;  // what the next word is
 
-// Consume optional whitespace and the redirection operator introducing the next word.
-static WordKind word_kind(char **cursor)
+// Skips spaces and any < > >> in front of the next word, and says which it was
+WordKind word_kind(char **cursor)
 {
     char *p = *cursor + strspn(*cursor, " \t");
     WordKind kind = ARGUMENT;
@@ -156,8 +169,8 @@ static WordKind word_kind(char **cursor)
     return kind;
 }
 
-// run_batch has already matched quotes. Keep them intact for globbing and filenames.
-static char *word_end(char *p)
+// Finds where a word ends. Quotes stay in for now (globbing needs them)
+char *word_end(char *p)
 {
     while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '<' && *p != '>') {
         if (*p == '\'' || *p == '"') {
@@ -168,9 +181,10 @@ static char *word_end(char *p)
     return p;
 }
 
-// Unquote text in place. If requested, also build the pattern for glob(3).
-// Every literal byte needs at most one escape in the pattern.
-static bool unquote_word(char *text, char *pattern)
+// Strips the quotes out of a word. If pattern isn't NULL, also builds the glob
+// pattern, escaping anything that should match literally.
+// Returns true if there's an unquoted * or ?
+bool unquote_word(char *text, char *pattern)
 {
     char *out = text;
     char quote = '\0';
@@ -187,11 +201,11 @@ static bool unquote_word(char *text, char *pattern)
         }
         bool wildcard = c == '*' || c == '?';
         if (wildcard && quote == '\0') {
-            active = true;
+            active = true;  // a real wildcard, so we need to glob
         }
         if (pattern != NULL) {
             if ((wildcard && quote != '\0') || c == '[' || c == ']' || c == '\\') {
-                *pattern++ = '\\';
+                *pattern++ = '\\';  // escape it so glob takes it literally
             }
             *pattern++ = c;
         }
@@ -204,10 +218,14 @@ static bool unquote_word(char *text, char *pattern)
     return active;
 }
 
-static bool add_redirection(Stage *stage, WordKind kind, char *filename)
+// Saves a < > or >> for this stage. Max one input and one output
+bool add_redirection(Stage *stage, WordKind kind, char *filename)
 {
-    int stream = kind == INPUT_FILE ? STDIN_FILENO : STDOUT_FILENO;
-    for (size_t i = 0; i < stage->redirection_count; i++) {
+    int stream = STDOUT_FILENO;
+    if (kind == INPUT_FILE) {
+        stream = STDIN_FILENO;
+    }
+    for (int i = 0; i < stage->redirection_count; i++) {
         if (stage->redirections[i].stream == stream) {
             fputs("s3: syntax error: duplicate redirection for the same stream\n", stderr);
             return false;
@@ -215,23 +233,35 @@ static bool add_redirection(Stage *stage, WordKind kind, char *filename)
     }
     int flags = O_RDONLY;
     if (stream == STDOUT_FILENO) {
-        flags = O_WRONLY | O_CREAT | (kind == APPEND_FILE ? O_APPEND : O_TRUNC);
+        if (kind == APPEND_FILE) {
+            flags = O_WRONLY | O_CREAT | O_APPEND;  // >>
+        } else {
+            flags = O_WRONLY | O_CREAT | O_TRUNC;   // >
+        }
     }
     unquote_word(filename, NULL);
-    stage->redirections[stage->redirection_count++] = (Redirection){filename, stream, flags};
+    Redirection *r = &stage->redirections[stage->redirection_count];
+    r->path = filename;
+    r->stream = stream;
+    r->flags = flags;
+    stage->redirection_count++;
     return true;
 }
 
+// Splits one stage into args and redirects. Doesn't run anything yet
 bool parse_stage(StageText input, Stage *stage, bool standalone)
 {
     bool group = input.after_group != NULL;
-    char *cursor = group ? input.after_group : input.text;
+    char *cursor = input.text;
+    if (group) {
+        cursor = input.after_group;  // only redirects can come after the ')'
+    }
     if (group) {
         stage->kind = SUBSHELL;
-        stage->args[stage->argsc++] = input.text;
+        stage->args[stage->argsc++] = input.text;  // args[0] holds the group body
     }
 
-    size_t tokens = 0;
+    int tokens = 0;
     WordKind kind = word_kind(&cursor);
     while (*cursor != '\0' || kind != ARGUMENT) {
         char *word = cursor;
@@ -245,11 +275,15 @@ bool parse_stage(StageText input, Stage *stage, bool standalone)
             fputs("s3: syntax error: numbered redirection is unsupported\n", stderr);
             return false;
         }
-        // Read the next operator before terminating a word such as "x" in "x>out".
+        // check what comes next before ending the word, e.g. "x" in "x>out"
         cursor = end;
         WordKind next = word_kind(&cursor);
         *end = '\0';
-        tokens += kind == ARGUMENT ? 1 : 2;
+        if (kind == ARGUMENT) {
+            tokens += 1;
+        } else {
+            tokens += 2;  // a redirect counts as 2 (operator + file)
+        }
         if (tokens >= MAX_ARGS) {
             fputs("s3: too many tokens in command\n", stderr);
             return false;
@@ -285,6 +319,7 @@ bool parse_stage(StageText input, Stage *stage, bool standalone)
     return true;
 }
 
+// glob results for a stage, kept in a list so we can free them later
 struct GlobMatches {
     glob_t paths;
     struct GlobMatches *next;
@@ -300,27 +335,29 @@ void free_stage_matches(Stage *stage)
     }
 }
 
-static bool append_arguments(Stage *stage, char *const values[], size_t count)
+// Adds args to the stage, making sure we don't go past MAX_ARGS
+bool append_arguments(Stage *stage, char *values[], int count)
 {
-    if (count > (size_t)(MAX_ARGS - 1 - stage->argsc)) {
+    if (count > MAX_ARGS - 1 - stage->argsc) {
         fputs("s3: too many arguments after pathname expansion\n", stderr);
         return false;
     }
-    for (size_t i = 0; i < count; i++) {
+    for (int i = 0; i < count; i++) {
         stage->args[stage->argsc++] = values[i];
     }
     return true;
 }
 
-static bool expand_word(Stage *stage, char *text)
+// Expands one word. No wildcard or no matches -> the word is used as it is
+bool expand_word(Stage *stage, char *text)
 {
     char pattern[2 * MAX_LINE];
     if (!unquote_word(text, pattern)) {
         return append_arguments(stage, &text, 1);
     }
 
-    // Each original pattern owns a sorted result. Keep the strings alive through exec.
-    struct GlobMatches *set = calloc(1, sizeof *set);
+    // glob gives sorted names. Keep them alive until exec
+    struct GlobMatches *set = calloc(1, sizeof(struct GlobMatches));
     if (set == NULL) {
         perror("s3: pathname expansion");
         return false;
@@ -335,17 +372,20 @@ static bool expand_word(Stage *stage, char *text)
         fprintf(stderr, "s3: pathname expansion failed for %s\n", text);
         return false;
     }
-    return append_arguments(stage, set->paths.gl_pathv, set->paths.gl_pathc);
+    return append_arguments(stage, set->paths.gl_pathv, (int)set->paths.gl_pathc);
 }
 
+// Expands every arg in the stage, then works out if it's a builtin
 bool expand_stage_arguments(Stage *stage)
 {
     if (stage->kind == SUBSHELL) {
-        return true;  // Its child expands the raw body in its own working directory.
+        return true;  // the child shell expands this itself, in its own dir
     }
     char *original[MAX_ARGS];
     int count = stage->argsc;
-    memcpy(original, stage->args, (size_t)count * sizeof *original);
+    for (int i = 0; i < count; i++) {
+        original[i] = stage->args[i];  // copy the args, the list gets rebuilt below
+    }
     stage->argsc = 0;
     for (int i = 0; i < count; i++) {
         if (!expand_word(stage, original[i])) {
@@ -366,7 +406,8 @@ bool expand_stage_arguments(Stage *stage)
     return true;
 }
 
-// Consume fd even on error. An open or pipe can already have installed it on stream.
+// dup2 fd onto stream (0 or 1) and close the original.
+// fd always gets closed, even if dup2 fails
 bool connect_stream(int fd, int stream)
 {
     if (fd == stream) {
@@ -383,32 +424,33 @@ bool connect_stream(int fd, int stream)
     return result >= 0;
 }
 
-// Only the interactive parent installs this handler, for redirection setup alone.
+// Ctrl-C while a builtin is opening its redirect files (e.g. stuck on a FIFO).
+// Only the interactive shell uses this
 static volatile sig_atomic_t redirection_interrupted;
 static volatile sig_atomic_t opening_file;
 static sigjmp_buf open_recovery;
 
-static void interrupt_redirection(int sig)
+void interrupt_redirection(int sig)
 {
     (void)sig;
     redirection_interrupted = 1;
     if (opening_file) {
         opening_file = 0;
-        siglongjmp(open_recovery, 1);
+        siglongjmp(open_recovery, 1);  // jump out of the stuck open()
     }
 }
 
-static int open_for_interactive_builtin(const Redirection *redirection)
+int open_for_interactive_builtin(const Redirection *redirection)
 {
-    // open() takes the lowest free fd. Reserve that slot so cancellation can
-    // close it even if SIGINT arrives just as a successful open returns.
+    // open() uses the lowest free fd, so grab that slot first. Then if Ctrl-C
+    // lands right as open() finishes, we still know which fd to close
     int slot = dup(STDIN_FILENO);
     if (slot < 0) {
         return -1;
     }
     if (sigsetjmp(open_recovery, 1) == 0) {
         opening_file = 1;
-        // A signal between redirections must also cancel the next blocking open.
+        // if Ctrl-C already came between redirects, don't even try
         if (!redirection_interrupted) {
             close(slot);
             int fd = open(redirection->path, redirection->flags, 0666);
@@ -422,10 +464,15 @@ static int open_for_interactive_builtin(const Redirection *redirection)
     return -1;
 }
 
-static bool apply_redirection(const Redirection *redirection, bool interruptible)
+// Opens one redirect file and puts it on stdin/stdout
+bool apply_redirection(const Redirection *redirection, bool interruptible)
 {
-    int fd = interruptible ? open_for_interactive_builtin(redirection)
-                           : open(redirection->path, redirection->flags, 0666);
+    int fd;
+    if (interruptible) {
+        fd = open_for_interactive_builtin(redirection);
+    } else {
+        fd = open(redirection->path, redirection->flags, 0666);
+    }
     if (fd < 0) {
         if (!interruptible || !redirection_interrupted) {
             fprintf(stderr, "s3: open: %s: %s\n", redirection->path, strerror(errno));
@@ -435,12 +482,16 @@ static bool apply_redirection(const Redirection *redirection, bool interruptible
     return connect_stream(fd, redirection->stream);
 }
 
+// Runs cd / exit / jobs / fg / bg in the shell itself (not in a child),
+// with any redirects applied and then undone afterwards
 int run_parent_builtin(Stage *stage, int *previous_fd)
 {
     bool interruptible = jobs_interactive() && stage->redirection_count > 0;
     struct sigaction previous_action;
     if (interruptible) {
-        struct sigaction action = {.sa_handler = interrupt_redirection};
+        struct sigaction action;
+        memset(&action, 0, sizeof(action));
+        action.sa_handler = interrupt_redirection;
         sigemptyset(&action.sa_mask);
         redirection_interrupted = 0;
         if (sigaction(SIGINT, &action, &previous_action) < 0) {
@@ -449,10 +500,10 @@ int run_parent_builtin(Stage *stage, int *previous_fd)
         }
     }
     int backups[2];
-    size_t saved = 0;
-    for (size_t i = 0; i < stage->redirection_count; i++) {
+    int saved = 0;
+    for (int i = 0; i < stage->redirection_count; i++) {
         const Redirection *redirection = &stage->redirections[i];
-        // Backups must not occupy a closed standard stream.
+        // back up the old stream so we can put it back (kept off fds 0-2)
         int backup = fcntl(redirection->stream, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
         if (backup < 0 && errno != EBADF) {
             perror("s3: save stream");
@@ -469,7 +520,7 @@ int run_parent_builtin(Stage *stage, int *previous_fd)
     int status = 1;
     bool ready = saved == stage->redirection_count;
     if (interruptible) {
-        // End the cancellation scope before cd changes cwd or fg hands off the tty.
+        // put the old Ctrl-C handler back before cd or fg actually run
         if (sigaction(SIGINT, &previous_action, NULL) < 0) {
             perror("s3: restore interrupt disposition");
             ready = false;
@@ -490,11 +541,12 @@ int run_parent_builtin(Stage *stage, int *previous_fd)
             status = run_cd(stage->args, stage->argsc, previous_fd);
         }
     }
+    // undo the redirects, last one first
     while (saved > 0) {
         saved--;
         int stream = stage->redirections[saved].stream;
         if (backups[saved] < 0) {
-            close(stream);  // This stream was closed on entry.
+            close(stream);  // it was closed before we started, so close it again
         } else if (!connect_stream(backups[saved], stream)) {
             status = 1;
         }
@@ -502,8 +554,9 @@ int run_parent_builtin(Stage *stage, int *previous_fd)
     return status;
 }
 
-static char *shell_executable;
+static char *shell_executable;  // path to our own s3, for starting subshells
 
+// Finds our own executable so subshells can run another copy of s3
 bool init_shell_executable(void)
 {
 #ifdef __APPLE__
@@ -522,7 +575,7 @@ bool init_shell_executable(void)
     shell_executable = realpath(path, NULL);
     free(path);
 #elif defined(__linux__)
-    static char path[] = "/proc/self/exe";
+    static char path[] = "/proc/self/exe";  // Linux: always points at us
     if (access(path, X_OK) < 0) {
         perror("s3: executable path");
         return false;
@@ -540,9 +593,10 @@ bool init_shell_executable(void)
     return true;
 }
 
-static _Noreturn void exec_subshell(char *body, int previous_fd)
+// Child side of a ( ) group: run s3 --subshell <history fd> <body>
+void exec_subshell(char *body, int previous_fd)
 {
-    // Keep history across this exec. The new shell sets close-on-exec again.
+    // let the cd - fd survive the exec (the new shell turns close-on-exec back on)
     if (previous_fd >= 0) {
         int flags = fcntl(previous_fd, F_GETFD);
         if (flags < 0 || fcntl(previous_fd, F_SETFD, flags & ~FD_CLOEXEC) < 0) {
@@ -561,9 +615,10 @@ static _Noreturn void exec_subshell(char *body, int previous_fd)
     _exit(127);
 }
 
+// Subshell start-up: take over the cd - fd passed in by the parent
 bool restore_history(const char *argument, int *previous_fd)
 {
-    if (strcmp(argument, "-1") == 0) {
+    if (strcmp(argument, "-1") == 0) {  // parent had no history
         *previous_fd = -1;
         return true;
     }
@@ -595,10 +650,11 @@ bool restore_history(const char *argument, int *previous_fd)
     return true;
 }
 
-_Noreturn void execute_child(Stage *stage, int previous_fd)
+// Child side of a stage: apply the redirects, then run the command
+void execute_child(Stage *stage, int previous_fd)
 {
-    // File redirection overrides the pipe connection for that stream.
-    for (size_t i = 0; i < stage->redirection_count; i++) {
+    // a file redirect wins over the pipe for that stream
+    for (int i = 0; i < stage->redirection_count; i++) {
         if (!apply_redirection(&stage->redirections[i], false)) {
             _exit(1);
         }
@@ -615,7 +671,7 @@ _Noreturn void execute_child(Stage *stage, int previous_fd)
     if (stage->kind == BUILTIN_JOB) {
         _exit(jobs_builtin(stage->argsc, stage->args));
     }
-    execvp(stage->args[0], stage->args);
+    execvp(stage->args[0], stage->args);  // only comes back if it failed
     fprintf(stderr, "s3: execvp %s: %s\n", stage->args[0], strerror(errno));
     _exit(1);
 }

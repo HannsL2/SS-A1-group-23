@@ -29,24 +29,27 @@ enum ArgIndex
     ARG_1,
 };
 
+// One pipeline stage as raw text
 typedef struct {
     char *text;
-    char *after_group;  // NULL for an ordinary command, otherwise the text following ')'.
+    char *after_group;  // NULL for a normal command, else the text after ')'
 } StageText;
 
+// One < > or >> redirect
 typedef struct {
     const char *path;
-    int stream;
-    int flags;
+    int stream;  // 0 = stdin, 1 = stdout
+    int flags;  // flags for open()
 } Redirection;
 
+// One parsed stage, ready to run
 typedef struct {
     char *args[MAX_ARGS];
     int argsc;
-    struct GlobMatches *matches;  // Owns glob results referenced by args.
+    struct GlobMatches *matches;  // glob results that args point into
     enum { EXTERNAL_COMMAND, BUILTIN_CD, BUILTIN_EXIT, BUILTIN_JOB, SUBSHELL } kind;
-    Redirection redirections[2];  // One per stream, in source order.
-    size_t redirection_count;
+    Redirection redirections[2];  // max one for stdin and one for stdout
+    int redirection_count;
 } Stage;
 
 bool read_command_line(char line[]);
@@ -60,6 +63,6 @@ bool connect_stream(int fd, int stream);
 int run_parent_builtin(Stage *stage, int *previous_fd);
 bool init_shell_executable(void);
 bool restore_history(const char *argument, int *previous_fd);
-_Noreturn void execute_child(Stage *stage, int previous_fd);
+void execute_child(Stage *stage, int previous_fd);  // never returns
 
 #endif
